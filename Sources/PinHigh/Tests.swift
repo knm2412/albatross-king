@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import simd
 import GolfCore
@@ -26,7 +27,7 @@ func shots(_ folder: String) throws {
         if g.phase == .loading { pump(0.01) }; if g.botTurn { theirs += 1; if theirs % 300 == 0 { g.skip() } } else { bot.step(g, dt) }; if g.tracker.stroke != nil { hud.swings += 1 }; g.step(dt); let t = g.clock - g.since
         for (k, at) in [("intro", 0.9), ("intro2", 3.0), ("aim", 0.5), ("swing", 1.42), ("fly", 0.12), ("fly", 0.5), ("fly2", 2.8), ("rest", 0.6), ("board", 1.5), ("over", 2.0)] where k.hasPrefix("\(g.phase)") && t >= at && t < at + dt * 1.5 || k == "swing" && g.phase == .aim && t >= at && t < at + dt * 1.5 { let key = "\(k)\(g.putting && ["aim", "swing", "fly", "rest"].contains(k) ? "-putt" : "")"; if (seen[key] ?? 0) < (k.hasPrefix("intro") || k == "board" ? 1 : 2) { seen[key, default: 0] += 1; snap(key) } }
         if g.ball.inCup { cupped += 1; if cupped % 7 == 1 && cups < 6 { cups += 1; snap("cup") } }
-        if g.phase == .aim && !g.putting && t >= 0.7 && bags < 2 { bags += 1; g.take(bags == 1 ? 5 : 10); hud.choosing = true; hud.mouse = CGPoint(x: 100, y: 300); snap("bag"); hud.choosing = false; g.take(g.plan.club); if bags == 1 { hud.choosing = true; g.plan(true); g.place(0.56, 0.6, aspect: Double(W) / Double(H)); for _ in 0..<90 { g.step(dt) }; snap("top"); hud.choosing = false; g.plan(false) } }
+        if g.phase == .aim && !g.putting && t >= 0.7 && bags < 2 { bags += 1; g.take(bags == 1 ? 5 : 10); hud.choosing = true; hud.mouse = CGPoint(x: 100, y: 300); snap("bag"); hud.choosing = false; g.take(g.plan.club); if bags == 1 { hud.choosing = true; g.plan(true); g.place(0.56, 0.6, aspect: Double(W) / Double(H)); for _ in 0..<90 { g.step(dt) }; snap("top"); g.strength(0.8); g.close(true); for _ in 0..<90 { g.step(dt) }; snap("close"); hud.choosing = false; g.plan(false) } }
         if g.phase == .board && t > 2 { g.skip() }; if g.phase == .over && t > 2.1 { break }
     }
     print("shots: a bot had \(theirs) frames, ended in \(g.phase), \(g.match.card)"); if g.phase != .over { exit(1) }
@@ -46,3 +47,26 @@ func pair() throws {
 }
 /// --bench: how long the graphics chip needs for a full-screen picture.
 func bench() throws { let r = try Renderer(); for c in [0, 1, 3, 5] { let h = Hole(Course.all[c].holes[2], Course.all[c].theme); r.show(Stage(h, r.device)); var f = Frame(); let t = F3(h.tee); f.focus = t; f.balls = [(t, F3(1, 1, 1))]; f.club = (0, move(t)); f.camera = Camera(eye: t + F3(0.34, 1.26, 2.35), look: t + F3(0, 0.55, -14), fov: 52); for s in [1.0, 0.8, 0.6] { r.renderScale = s; var all: [Double] = []; for _ in 0..<24 { _ = r.picture(f, 2560, 1664); pump(0.002); all.append(r.gpuMS) }; all.sort(); print(Course.all[c].name, "scale", s, String(format: "%.1f ms (best %.1f)", all[12], all[1])) } } }
+
+/// --air <folder>: the birds, drawn to a file without using the speakers. Checks the level, stereo, the seam of the loop, and that nothing low like wind is in it.
+func air(_ folder: String) throws {
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true); var bad = 0; func check(_ ok: Bool, _ t: String) { if !ok { bad += 1; print("FAILED:", t) } }
+    func loud(_ y: [[Float]]) -> Double { let s = y.reduce(0.0) { $0 + $1.reduce(0.0) { $0 + Double($1) * Double($1) } }; return 10 * log10(s / Double(max(y[0].count, 1) * 2) + 1e-12) }
+    for n in ["birds"] {
+        guard let b = Sound.loop(n) else { check(false, "\(n) will not load"); continue }; let c = Int(b.frameLength), p = b.floatChannelData![0], q = b.floatChannelData![1]
+        func part(_ from: Int, _ len: Int) -> Double { loud([(0..<len).map { p[(from + $0 + c) % c] }, (0..<len).map { q[(from + $0 + c) % c] }]) }
+        let w = 22050, usual = stride(from: 0, to: c - w, by: w).map { part($0, w) }, jump = abs(p[0] - p[c - 1]), steps = (1..<c).map { abs(p[$0] - p[$0 - 1]) }.max()!, side = (0..<c).reduce(0.0) { $0 + abs(Double(p[$1] - q[$1])) } / Double(c)
+        print(n, String(format: "%.0f s, %.1f dB, half seconds %.1f to %.1f, at the seam %.1f, seam step %.4f (largest %.4f)", Double(c) / 44100, part(0, c), usual.min()!, usual.max()!, part(-w / 2, w), jump, steps))
+        check(jump <= steps, "\(n) clicks at the seam"); check(part(-w / 2, w) > usual.min()! - 3 && part(-w / 2, w) < usual.max()! + 3, "\(n) jumps at the seam"); check(side > 0.0005, "\(n) is flat"); check((0..<c).allSatisfy { abs(p[$0]) < 1 }, "\(n) clips")
+    }
+    let s = Sound(); s.start(silent: true); for _ in 0..<60 { _ = s.listen(0.1); pump(0.02) }; _ = s.listen(5); let y = s.listen(110), l = loud(y); _ = s.listen(4, far: true); let far = loud(s.listen(110, far: true))
+    var deep = 0.0, all = 0.0, low = 0.0; for v in y[0] { low += (Double(v) - low) * 0.07; deep += low * low; all += Double(v * v) }   // below about 500 Hz
+    print(String(format: "playing %.1f dB, in the menu %.1f dB, %.1f%% of it low", l, far, 100 * deep / all)); check(l > -60 && l < -38, "level"); check(far < l - 3, "no quieter in the menu"); check(deep / all < 0.05, "a rumble like wind")
+    let f = try AVAudioFile(forWriting: URL(fileURLWithPath: "\(folder)/birds.wav"), settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16]), b = AVAudioPCMBuffer(pcmFormat: Sound.stereo, frameCapacity: 30 * 44100)!; b.frameLength = b.frameCapacity; for c in 0..<2 { for i in 0..<30 * 44100 { b.floatChannelData![c][i] = y[c][i] } }; try f.write(from: b)
+    var kinds: [String: [Double]] = [:]; for c in Sound.Clip.allCases.prefix(10) {      // the club on the ball: at once, not clipped, and no two alike
+        guard let v = Sound.recorded(c) else { check(false, "\(c) is missing"); continue }; let top = v.map { abs($0) }.max()!, at = v.firstIndex { abs($0) > top * 0.3 }!, e = v.reduce(0.0) { $0 + Double($1 * $1) }; var d = 0.0, low = 0.0, was = Float(0), y = 0.0; for a in v { d += Double((a - was) * (a - was)); was = a; y += (Double(a) - y) * 0.1; low += y * y }
+        let hz = asin(min(1, (d / e).squareRoot() / 2)) * 44100 / .pi; kinds[c.rawValue] = [hz, low / e]; print(c, String(format: "%.0f Hz, %.0f%% body, starts at %.0f ms", hz, 100 * low / e, Double(at) / 44.1)); check(top < 1 && top > 0.5, "\(c) level"); check(Double(at) / 44.1 < (c == .swing ? 120 : 12), "\(c) starts late") }
+    for w in ["wood", "iron"] { if let a = kinds[w + "Left"], let b = kinds[w + "Perfect"], let c = kinds[w + "Right"] { check(a[0] < b[0] * 0.6, "\(w) left is not duller"); check(c[1] < b[1] * 0.7, "\(w) right is not thinner") } }
+    check(Sound.hit(wood: true, side: 1, perfect: true) == .woodPerfect && Sound.hit(wood: false, side: 0, perfect: true) == .ironLeft && Sound.hit(wood: true, side: 2, perfect: false) == .woodRight && Sound.hit(wood: false, side: 1, perfect: false) == .ironGood, "the wrong hit")
+    s.on = false; check(loud(s.listen(1)) < -90 || loud(s.listen(1)) < -90, "sound off is not silent"); print(bad == 0 ? "The sounds: all passed" : "\(bad) failed"); if bad > 0 { exit(1) }
+}

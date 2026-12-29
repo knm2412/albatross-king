@@ -23,13 +23,13 @@ final class Game {
     /// Space is down: anything already in the air, and anybody the Mac plays for, goes four times as fast.
     var fast = false
     /// Where the player wants the ball to land, as a distance, the power that takes, and whether it is being chosen from above.
-    private(set) var want: Double?, wantPower = 1.0, planning = false, above = Camera(), reachMax = 0.0
+    private(set) var want: Double?, wantPower = 1.0, planning = false, closeUp = false, pinned = false, above = Camera(), reachMax = 0.0
     /// The last swing against the gold line.
     private(set) var swung: (power: Double, want: Double)?
     var club = 0, heading = 0.0, style = Style.normal, range = 10.0, looking = false, power = 0.0
     private(set) var plan: (club: Int, heading: Double, target: V3, power: Double) = (0, 0, V3(), 1), wind = V3(), lie = Surface.tee, callout: (text: String, small: String, color: F3, at: Double)?, says: [Int: (Int, Double)] = [:]
     var helpGrid = true, helpRing = true, tap: ((NSHapticFeedbackManager.FeedbackPattern) -> Void)?, cam = Camera()
-    private var coming: [Int: Stage] = [:], making = Set<Int>(), owed = 0.0, trail: [F3] = [], bits = Bits(), ghosts: [Int: (at: F3, to: F3)] = [:], swingBack: Float = 0, through: Float = -1, sent = 0.0, still = 0.0, clubM = float4x4(), clubKind = 0, ring: (V3, Double)?, arc: [F3] = [], roll: [F3] = [], ringKey = "", wantKey = "", start = V3(), waitHole: Int?, notch = 0, first = true
+    private var coming: [Int: Stage] = [:], making = Set<Int>(), owed = 0.0, trail: [F3] = [], bits = Bits(), ghosts: [Int: (at: F3, to: F3)] = [:], swingBack: Float = 0, through: Float = -1, sent = 0.0, still = 0.0, clubM = float4x4(), clubKind = 0, ring: (V3, Double)?, arc: [F3] = [], roll: [F3] = [], ringKey = "", wantKey = "", start = V3(), waitHole: Int?, notch = 0, first = true, swishing = false
     /// The shape of the last swing.
     private(set) var shape = Shape(), bag: [Int] = []
     /// On other Macs' games everyone plays at once, and this is who plays here.
@@ -52,7 +52,7 @@ final class Game {
     private func go(_ p: Phase) { phase = p; since = clock }
     private func load(_ k: Int) { waitHole = k; go(.loading); fetch(k) }
     private func arrive(_ k: Int, _ s: Stage) {
-        waitHole = nil; stage = s; coming[k] = nil; renderer.show(s); wind = setup.wind(k); bag = setup.bag(k); match.begin(k, tee: s.hole.tee, pin: s.hole.pin); sound?.outside(s.hole.theme); ghosts = [:]; trail = []; callout = nil; fetch(k + 1); first = true
+        waitHole = nil; stage = s; coming[k] = nil; renderer.show(s); wind = setup.wind(k); bag = setup.bag(k); match.begin(k, tee: s.hole.tee, pin: s.hole.pin); ghosts = [:]; trail = []; callout = nil; fetch(k + 1); first = true
         if !shared { for i in match.players.indices where i != mine && !match.out(i, before: k) { let q = F3(s.hole.on(Double(i) * 0.5 - 1.2, 0.6)); ghosts[i] = (q, q) } }; pick(mine ?? match.next ?? 0); go(.intro); if setup.mode == .bag { say("Short Bag", bag.map { Club.bag[$0].short }.joined(separator: "  ")) } else if setup.mode == .storm { say("\(Int((wind.len * 2.237).rounded())) mph", "Hold on to your hat") }
     }
     /// Gives the ball to a player, with a club and a line to start from.
@@ -77,7 +77,7 @@ final class Game {
     }
 
     // MARK: things the player does
-    func turn(by a: Double) { if phase == .aim { heading += a } }
+    func turn(by a: Double) { if phase == .aim { heading += a; if planning { hold() } } }
     func change(_ n: Int) { guard phase == .aim, n != 0 else { return }; let was = club, at = bag.firstIndex(of: club) ?? 0; club = bag[min(max(at + n, 0), bag.count - 1)]; if club != was { if !Style.of(club).contains(style) { style = .normal }; sound?.play(.tick); tap?(.alignment); if putting { range = Caddie.range(left) }; if want != nil && (putting || Club.bag[was].putter) { want = nil }; if planning { lookDown() } } }
     /// Takes a club out of the bag by name.
     func take(_ c: Int) { if let a = bag.firstIndex(of: c), let b = bag.firstIndex(of: club) { change(a - b) } }
@@ -88,9 +88,16 @@ final class Game {
     }
     /// The power that lands this far away along the line, by trying.
     private func solve(_ d: Double) -> Double { if putting { return clamp(d / range, 0.03, 1) }; if flat(land(1, heading), ball.p) <= d { return 1 }; var a = 0.02, b = 1.0; for _ in 0..<11 { let m = (a + b) / 2; if flat(land(m, heading), ball.p) < d { a = m } else { b = m } }; return b }
-    func plan(_ on: Bool) { guard on != planning, !on || (phase == .aim && !botTurn && hole != nil) else { return }; planning = on; ringKey = ""; if on { looking = false; if want == nil { want = putting ? min(left, range) : flat(ball.p, land(clamp(advice ?? 1, 0.03, 1), heading)); wantPower = solve(want!) }; lookDown() } }
+    func plan(_ on: Bool) { guard on != planning, !on || (phase == .aim && !botTurn && hole != nil) else { return }; planning = on; closeUp = false; pinned = false; ringKey = ""; if on { looking = false; if want == nil { want = putting ? min(left, range) : flat(ball.p, land(clamp(advice ?? 1, 0.03, 1), heading)); wantPower = solve(want!) }; lookDown() } }
+    /// Down to the landing spot, or back up to see the whole shot.
+    func close(_ on: Bool) { guard planning else { return }; closeUp = on; lookDown() }
+    /// Sets the power itself. The landing spot stays put after this until the ground is clicked.
+    func strength(_ p: Double) { guard planning else { return }; wantPower = clamp(p, 0.04, 1); want = max(flat(land(wantPower, heading), ball.p), 0.1); hold() }
+    func hold() { pinned = true; ringKey = ""; if closeUp { lookDown() } }
+    func loosen() { pinned = false }
     private func lookDown() {
-        guard let h = hole else { return }; reachMax = putting ? range : flat(land(1, heading), ball.p); let far = max(reachMax * 1.12, min(left, reachMax * 1.35) + (putting ? 0.6 : 14)), d = F3(way(heading)), c = F3(ball.p) + d * Float(far * 0.5), y = Float(h.height(Double(c.x), Double(c.z))), up = Float(far) * 1.42 + (putting ? 1.0 : 6)
+        guard let h = hole else { return }; if closeUp, let w = want { let q = ball.p + way(heading) * w, y = Float(max(h.height(q.x, q.z), Double(h.water))), d = F3(way(heading)), at = F3(Float(q.x), y, Float(q.z)); above = Camera(eye: at - d * (putting ? 1.6 : 24) + F3(0, putting ? 2.6 : 38, 0), look: at, fov: 46); return }
+        reachMax = putting ? range : flat(land(1, heading), ball.p); let far = max(reachMax * 1.12, min(left, reachMax * 1.35) + (putting ? 0.6 : 14)), d = F3(way(heading)), c = F3(ball.p) + d * Float(far * 0.5), y = Float(h.height(Double(c.x), Double(c.z))), up = Float(far) * 1.42 + (putting ? 1.0 : 6)
         above = Camera(eye: F3(c.x, y + up, c.z) - d * up * 0.10, look: F3(c.x, y, c.z), fov: 46)
     }
     /// Lands the ball under the pointer: from 0 to 1 across the screen and up it. No further than full power goes.
@@ -101,7 +108,7 @@ final class Game {
     }
     private func aim(_ d: Double) { want = d; wantPower = solve(d); if wantPower >= 1 { want = min(d, flat(land(1, heading), ball.p)) } else if wantPower < 0.04 { wantPower = 0.04 }; ringKey = "" }
     /// A little further or shorter, for the arrow keys.
-    func nudge(_ n: Int) { guard planning, let w = want else { return }; aim(max(w + Double(n) * (putting ? 0.1 : 2), putting ? 0.1 : 2)) }
+    func nudge(_ n: Int) { guard planning, let w = want else { return }; aim(max(w + Double(n) * (putting ? 0.1 : 2), putting ? 0.1 : 2)); hold() }
     /// The pointer goes where the ring is, so nothing jumps.
     var target: F3? { want.map { let q = ball.p + way(heading) * $0; return F3(Float(q.x), Float(hole?.height(q.x, q.z) ?? 0), Float(q.z)) } }
     func cycle() { guard phase == .aim, !putting, tracker.phase == .ready else { return }; let l = Style.of(club); play(l[((l.firstIndex(of: style) ?? 0) + 1) % l.count]) }
@@ -115,7 +122,7 @@ final class Game {
     func shoot(_ s: Stroke) {
         guard phase == .aim, let h = hole else { return }; let line = advice; power = s.power; shape = s.shape; start = ball.p; let c = Club.bag[club]
         ball.hit(Shot(club: club, power: s.power, heading: heading + s.push, curve: s.curve, style: style, range: range), on: lie); trail = [F3(ball.p)]; through = 0; owed = 0; go(.fly); tap?(.levelChange)
-        if c.putter { sound?.play(.putt, 0.35 + s.power * 0.6) } else { sound?.play(club < 3 ? .drive : .iron, 0.4 + 0.6 * s.power); sound?.play(.whoosh, 0.35 * s.power)
+        if c.putter { sound?.play(.putt, 0.35 + s.power * 0.6) } else { sound?.play(Sound.hit(wood: club < 3, side: s.shape.column, perfect: abs(s.power - (line ?? 1)) < 0.035), 0.45 + 0.55 * s.power)
             if lie == .sand || lie == .waste { sound?.play(.sand, 0.9); bits.burst(F3(start), 60, [sandy], speed: 1.8, up: 4.2, size: 0.012) } else if club > 2 { bits.burst(F3(start), 26, [F3(0.33, 0.52, 0.18), F3(0.24, 0.38, 0.12), F3(0.34, 0.24, 0.14)], speed: 1.5, up: 3.2, size: 0.014) } }
         if !botTurn {     // against the gold line, or full power when the target is out of reach
             let w = line ?? 1, d = s.power - w, n = Int((abs(d) * 100).rounded()); swung = (s.power, w)
@@ -153,6 +160,7 @@ final class Game {
             if let b = bots[cur] { b.step(self, dt) }
             if setup.mode == .speed { match.tick(cur, dt) }; heading += tracker.turn; let n = tracker.clubs; tracker.turn = 0; tracker.clubs = 0; if n != 0 { change(n) }
             let k = Int(tracker.pull * 20); if tracker.phase == .back && k != notch { if k % 5 == 0 && k > notch { tap?(.alignment) }; notch = k }
+            let down = tracker.phase == .through || tracker.stroke != nil; if down, !swishing, !putting { sound?.play(.swing, 0.15 + 0.35 * (tracker.stroke?.power ?? tracker.pull)) }; swishing = down
             if let s = tracker.stroke { tracker.stroke = nil; shoot(s) }
         case .fly: fly(dt, h)
         case .rest: if clock - since > (ball.state == .holed ? 2.3 : putting ? 0.8 : 1.5) { settle(h) }

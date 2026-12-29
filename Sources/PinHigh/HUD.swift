@@ -22,11 +22,11 @@ final class Panel: NSView {
 
 /// Everything written over the picture while playing.
 final class HUD: NSView {
-    private let plaque = Panel(), map = Panel(), club = Panel(), pad = Panel(), big = Panel(), tags = Panel(), card = Panel(), tip = Panel(), fade = Panel(), clubs = Panel()
+    private let plaque = Panel(), map = Panel(), club = Panel(), pad = Panel(), big = Panel(), tags = Panel(), card = Panel(), tip = Panel(), fade = Panel(), clubs = Panel(), dial = Panel(), pick = Panel()
     /// The bag is open and the pointer is free to choose from it.
     var choosing = false, mouse: CGPoint?; private var spots: [(r: CGRect, club: Int?, style: Style?)] = []
     private var mapKey = "", mapPicture: CGImage?, mapBox = (x: 0.0, z: 0.0, w: 1.0, h: 1.0); var swings = 0, showTips = true
-    override init(frame: NSRect) { super.init(frame: frame); for p in [tags, plaque, map, club, clubs, pad, tip, card, big, fade] { p.wantsLayer = true; addSubview(p) } }
+    override init(frame: NSRect) { super.init(frame: frame); for p in [tags, plaque, map, club, clubs, pad, dial, pick, tip, card, big, fade] { p.wantsLayer = true; addSubview(p) } }
     required init?(coder: NSCoder) { fatalError() }
     override func hitTest(_ p: NSPoint) -> NSView? { nil }
 
@@ -34,14 +34,31 @@ final class HUD: NSView {
         let W = bounds.width, H = bounds.height, m = match(g), aim = g.phase == .aim || g.phase == .fly || g.phase == .rest, play = aim || g.phase == .watch
         // Black while a hole is being built, then a quick fade in.
         let dark = g.phase == .loading ? 1 : g.phase == .intro ? max(0, 1 - (g.clock - g.since) * 2.2) : 0; fade.isHidden = dark <= 0; if dark > 0 { fade.show("", bounds) { r in NSColor.black.setFill(); r.fill() }; fade.alphaValue = CGFloat(dark) }
-        guard let h = g.hole else { [plaque, map, club, clubs, pad, big, tags, card, tip].forEach { $0.isHidden = true }; return }
+        guard let h = g.hole else { [plaque, map, club, clubs, pad, big, tags, card, tip, dial, pick].forEach { $0.isHidden = true }; return }
         plaque.isHidden = g.phase == .board || g.phase == .over; map.isHidden = !play && g.phase != .intro; club.isHidden = !aim; pad.isHidden = g.phase != .aim && !(g.phase == .fly && g.clock - g.since < 1.8 && !g.ball.inCup)
-        if !plaque.isHidden { holePlaque(g, m, h, H) }; if !map.isHidden { holeMap(g, h, W, H) }; if aim { clubCard(g, h) }; if !pad.isHidden { swingPad(g, W) }; bagList(g, H)
+        if !plaque.isHidden { holePlaque(g, m, h, H) }; if !map.isHidden { holeMap(g, h, W, H) }; if aim { clubCard(g, h) }; if !pad.isHidden { swingPad(g, W) }; bagList(g, H); powerDial(g, W)
         shout(g, W, H); nameTags(g); scorecard(g, m, W, H)
-        let hint = g.botTurn ? "\(g.players[g.cur].name) is playing. Hold Space to speed up" : g.planning ? "\(Int((g.wantPower * 100).rounded()))% power, \(g.putting ? feet(g.want ?? 0) : "\(Int(((g.want ?? 0) / yard).rounded())) yards") before wind.  Move to aim, click to set" : choosing ? "Click a club or a shot" : !showTips || swings > 2 || g.phase != .aim ? (g.phase == .intro && g.clock - g.since > 0.8 ? "Tap to skip" : g.phase == .fly && swings < 8 && !g.fast ? "Hold Space to speed up" : g.phase == .watch ? "Waiting for the others" : g.phase == .board ? (g.link?.role == .guest ? "The host moves on" : "Tap to go on") : "") : g.putting ? "Pull back, push through. The arrows run downhill." : swings == 0 ? "One finger: pull back to A, B or C, push through to 1, 2 or 3" : swings == 1 ? "Two fingers: slide to aim, up and down for clubs" : "Click for a different shot. C opens the bag"
+        let hint = g.botTurn ? "\(g.players[g.cur].name) is playing. Hold Space to speed up" : g.planning ? "\(Int((g.wantPower * 100).rounded()))% power, \(g.putting ? feet(g.want ?? 0) : "\(Int(((g.want ?? 0) / yard).rounded())) yards") before wind.  \(g.pinned ? "Click the ground to move it" : "Move to aim, click to set")" : choosing ? "Click a club or a shot" : !showTips || swings > 2 || g.phase != .aim ? (g.phase == .intro && g.clock - g.since > 0.8 ? "Tap to skip" : g.phase == .fly && swings < 8 && !g.fast ? "Hold Space to speed up" : g.phase == .watch ? "Waiting for the others" : g.phase == .board ? (g.link?.role == .guest ? "The host moves on" : "Tap to go on") : "") : g.putting ? "Pull back, push through. The arrows run downhill." : swings == 0 ? "One finger: pull back to A, B or C, push through to 1, 2 or 3" : swings == 1 ? "Two fingers: slide to aim, up and down for clubs" : "S for a different shot. C opens the bag"
         tip.isHidden = hint.isEmpty; if !hint.isEmpty { let w = CGFloat(hint.count) * 8.6 + 48; tip.show(hint, CGRect(x: (W - w) / 2, y: 26, width: w, height: 38)) { r in plate(r, 19); text(hint, CGPoint(x: r.midX, y: r.midY - 10), 16, .semibold, align: 0.5) } }
     }
     private func match(_ g: Game) -> Match { g.match }
+    enum Knob { case close, less, more, power(Double), done }
+    private var knobs: [(r: CGRect, k: Int)] = []
+    /// Aiming: a big button that says how to pick the spot. Picking: the power, a close-up of the spot, and done.
+    private func powerDial(_ g: Game, _ W: CGFloat) {
+        let ready = g.phase == .aim && !g.botTurn && g.tracker.phase == .ready; pick.isHidden = !ready || choosing; dial.isHidden = !g.planning
+        if !pick.isHidden { let set = g.want != nil, s = set ? "\(Int((g.wantPower * 100).rounded()))% power set.  Click to change" : "Click: pick where it lands", w: CGFloat = 300; pick.show(s, CGRect(x: (W - w) / 2, y: 74, width: w, height: 44)) { r in plate(r, 12, gold); text(s, CGPoint(x: r.midX, y: r.midY - 11), 17, .bold, .black, align: 0.5, most: r.width - 24) } }
+        guard g.planning else { knobs = []; return }
+        let w = max(420, min(620, W - 640)), x = max(298, (W - w) / 2), box = CGRect(x: x, y: 74, width: w, height: 78), bar = CGRect(x: 214, y: 8, width: w - 214 - 172, height: 62)
+        let rs = [CGRect(x: 10, y: 10, width: 134, height: 58), CGRect(x: 154, y: 10, width: 48, height: 58), CGRect(x: w - 160, y: 10, width: 48, height: 58), bar, CGRect(x: w - 102, y: 10, width: 92, height: 58)]; knobs = rs.enumerated().map { ($1.offsetBy(dx: x, dy: 74), $0) }
+        let over = mouse.flatMap { m in knobs.first { $0.r.contains(m) }?.k } ?? -1, p = g.wantPower, near = g.closeUp, far = g.putting ? feet(g.want ?? 0) : "\(Int(((g.want ?? 0) / yard).rounded())) yd"
+        dial.show("\(Int(p * 200)) \(near) \(over) \(far)", box) { r in
+            plate(r, 14, night.withAlphaComponent(0.9)); func key(_ i: Int, _ s: String, _ size: CGFloat, _ on: Bool) { plate(rs[i], 9, on ? gold : NSColor(white: 1, alpha: over == i ? 0.34 : 0.16)); text(s, CGPoint(x: rs[i].midX, y: rs[i].midY - size * 0.62), size, .bold, on ? .black : .white, align: 0.5) }
+            key(0, near ? "Zoom out  Z" : "Close up  Z", 16, near); key(1, "−", 28, false); key(2, "+", 28, false); key(4, "Done", 18, true)
+            text("\(Int((p * 100).rounded()))%", CGPoint(x: bar.minX, y: 38), 22, .black, gold); text(far, CGPoint(x: bar.maxX, y: 41), 17, .bold, align: 1); let t = CGRect(x: bar.minX, y: 20, width: bar.width, height: 10); plate(t, 5, NSColor(white: 1, alpha: 0.25)); plate(CGRect(x: t.minX, y: t.minY, width: max(10, t.width * CGFloat(p)), height: 10), 5, gold); dot(CGPoint(x: t.minX + t.width * CGFloat(p), y: t.midY), 9, .white) }
+    }
+    /// What the pointer is on in the power panel.
+    func knob(_ p: CGPoint) -> Knob? { guard !dial.isHidden, let q = knobs.first(where: { $0.r.contains(p) }) else { return nil }; return [.close, .less, .more, .power(Double((p.x - q.r.minX) / q.r.width)), .done][q.k] }
 
     private func holePlaque(_ g: Game, _ m: Match, _ h: Hole, _ H: CGFloat) {
         let rows = m.players.indices.map { i -> (String, F3, String, String, Bool, Bool) in let t = m.turns[i]; let score = m.setup.mode == .speed && !t.done ? Match.time(m.points(i) + Int(t.clock) + t.strokes * 10) : m.total(i)
@@ -108,7 +125,7 @@ final class HUD: NSView {
     }
     /// Over the map, or over any panel.
     func onMap(_ p: CGPoint) -> Bool { !map.isHidden && map.frame.contains(p) }
-    func covers(_ p: CGPoint) -> Bool { [plaque, map, club, clubs, pad].contains { !$0.isHidden && $0.frame.contains(p) } }
+    func covers(_ p: CGPoint) -> Bool { [plaque, map, club, clubs, pad, dial].contains { !$0.isHidden && $0.frame.contains(p) } }
     /// What the pointer is on in the open bag. In window points.
     func spot(_ p: CGPoint) -> (club: Int?, style: Style?)? { spots.last { $0.r.contains(p) }.map { ($0.club, $0.style) } }
     private var grow: CGFloat = 0, grew = 0.0

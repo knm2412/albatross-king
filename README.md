@@ -35,12 +35,12 @@ open "build/Albatross King.app"
 | Two fingers up or down | Change club |
 | Push through to 1, 2 or 3 | The ball goes by where your finger ends up just past the line |
 | Two-finger click | Open the bag, then click a club or a shot |
-| Click | Next shot type |
 
 | On the keyboard | |
 |---|---|
 | Hold Space | Look ahead while aiming, speed up any shot in the air |
-| V | Top view: move the pointer to where the ball should land, click to set it. The gold line shows the power, up to 100 |
+| Click, or V | Pick where the ball lands: move the pointer and click, or set the power with the bar, − and +. The gold line then shows that power |
+| Z | Close up of the landing spot, while picking it |
 | Arrow keys | Aim and change club. Shift aims finely |
 | C | Open the bag |
 | S | Next shot type |
@@ -68,6 +68,12 @@ Albatross King is not connected with or endorsed by any of these clubs. Course n
 
 Map data © OpenStreetMap contributors, available under the Open Database License (openstreetmap.org/copyright).
 
+## Sound
+
+The birds, the swing and the hits are real recordings from freesound.org, all CC0 (free for any use): birds by [studiogreenhill](https://freesound.org/s/726349/), swing by [JaredPaulOW](https://freesound.org/s/595067/), hits by [Scottrex05](https://freesound.org/s/593483/), [Jarryd28](https://freesound.org/s/655867/), [Mikes-MultiMedia](https://freesound.org/s/402994/), [fluctuating_frequency](https://freesound.org/s/622415/) and [MioMeg](https://freesound.org/s/707022/), and the putt by [170129](https://freesound.org/s/408260/).
+
+A perfect hit cracks, one pushed left thuds, and one pushed right clicks.
+
 ## Bots
 
 Press + Bot in the menu, then press its label to pick Rookie, Regular or Pro.
@@ -92,5 +98,6 @@ This runs the clubs, every hole, the rules, the swing and the link between Macs.
 .build/release/PinHigh --shots TestResults/shots --course 1   # a round for two, with pictures
 .build/release/PinHigh --pair --mode 0                        # two games joined over the network
 .build/release/PinHigh --quiet --clicks                       # presses every button, club and shot
+.build/release/PinHigh --air sounds                          # checks the birds and the hits
 .build/release/PinHigh --bench                                # drawing speed
 ```

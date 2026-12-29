@@ -21,5 +21,5 @@ func cards(_ folder: String) throws {
     let r = try Renderer(); r.renderScale = 1; try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     for (i, c) in Course.all.enumerated() where opt("--course").flatMap(Int.init).map({ $0 == i }) ?? true { autoreleasepool { let h = Hole(c.holes[c.star], c.theme); r.show(Stage(h, r.device)); save(r.picture(postcard(h), 480, 320), "\(folder)/\(i).jpg") } }
 }
-do { if let f = opt("--cards") { try cards(f); exit(0) }; if let f = opt("--icon") { try icon(f); exit(0) }; if let f = opt("--shots") { try shots(f); exit(0) }; if args.contains("--pair") { try pair() }; if args.contains("--bench") { try bench(); exit(0) } } catch { print(error); exit(1) }
+do { if let f = opt("--cards") { try cards(f); exit(0) }; if let f = opt("--icon") { try icon(f); exit(0) }; if let f = opt("--shots") { try shots(f); exit(0) }; if let f = opt("--air") { try air(f); exit(0) }; if args.contains("--pair") { try pair() }; if args.contains("--bench") { try bench(); exit(0) } } catch { print(error); exit(1) }
 let app = NSApplication.shared, delegate = App(); app.setActivationPolicy(args.contains("--quiet") ? .accessory : .regular); app.delegate = delegate; app.run()
