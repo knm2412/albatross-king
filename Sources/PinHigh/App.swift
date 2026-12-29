@@ -57,7 +57,7 @@ final class App: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWindowDeleg
         apply(); startLink(); NotificationCenter.default.addObserver(self, selector: #selector(screenChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         // With the screen off nothing asks for frames. A game with others must still go on.
         watch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in guard let self, CACurrentMediaTime() - self.last > 0.5 else { return }; if self.game?.link != nil { self.game?.step(CACurrentMediaTime() - self.last); self.last = CACurrentMediaTime() }; if self.window.isVisible, CACurrentMediaTime() - self.counted > 3 { self.counted = CACurrentMediaTime(); self.startLink() } }
-        if quiet { window.alphaValue = 0; window.ignoresMouseEvents = true; window.orderBack(nil); DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.menu.prefs.names = ["Ana", "Ben"]; self.menu.prefs.colors = [0, 1]; self.menu.prefs.bots = [-1, 1]; self.pick(.course(1)); self.pick(.course(2)); self.pick(.mode(.closest)); self.pick(.count(3)); self.bot = Bot(4); self.pick(.tee) } } else { window.makeKeyAndOrderFront(nil); window.makeFirstResponder(pad); NSApp.activate(ignoringOtherApps: true); NSApp.presentationOptions = [.autoHideDock, .autoHideMenuBar]; DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.sound.start() } }; if !menu.prefs.setup.valid { menu.prefs.setup = Setup() }; scene(course)
+        if quiet { window.alphaValue = 0; window.ignoresMouseEvents = true; window.orderBack(nil); DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if args.contains("--clicks") { self.pressAll(); return }; self.menu.prefs.names = ["Ana", "Ben"]; self.menu.prefs.colors = [0, 1]; self.menu.prefs.bots = [-1, 1]; self.pick(.course(1)); self.pick(.course(2)); self.pick(.mode(.closest)); self.pick(.count(3)); self.bot = Bot(4); self.pick(.tee) } } else { window.makeKeyAndOrderFront(nil); window.makeFirstResponder(pad); NSApp.activate(ignoringOtherApps: true); NSApp.presentationOptions = [.autoHideDock, .autoHideMenuBar]; DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.sound.start() } }; if !menu.prefs.setup.valid { menu.prefs.setup = Setup() }; scene(course)
     }
     private func startLink() { displayLink?.invalidate(); displayLink = view.displayLink(target: self, selector: #selector(tick)); displayLink?.add(to: .main, forMode: .common) }
     @objc private func tick() { view.draw() }
@@ -73,11 +73,32 @@ final class App: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWindowDeleg
         if on { CGWarpMouseCursorPosition(CGPoint(x: f.midX, y: h - f.midY)); CGAssociateMouseAndMouseCursorPosition(0); NSCursor.hide(); menu.point(nil) } else { CGAssociateMouseAndMouseCursorPosition(1); NSCursor.unhide() }
     }
 
+    /// --quiet --clicks: presses every button of the menu, every club and every shot, as a pointer would.
+    private func pressAll() {
+        var n = 0; func show() { if let b = menu.bitmapImageRepForCachingDisplay(in: menu.bounds) { menu.cacheDisplay(in: menu.bounds, to: b) } }
+        func press(_ want: (Hit) -> Bool) { show(); for i in 0..<menu.all.count { guard menu.all.indices.contains(i), want(menu.all[i].hit) else { continue }; let r = menu.all[i].r; click(CGPoint(x: r.midX, y: r.midY)); n += 1; if case .course = menu.all[i].hit { continue }; show() } }
+        func safe(_ h: Hit) -> Bool { switch h { case .page, .tee, .host, .join, .joinCode, .copyCode, .start, .leave, .quitRound, .home, .again, .resume: false; default: true } }
+        menu.prefs = Prefs(); menu.prefs.greet()
+        for p in [Page.here, .near, .how, .settings, .here] { pick(.page(p)); for _ in 0..<2 { press(safe) } }
+        for _ in 0..<3 { pick(.bot) }; for _ in 0..<4 { press { if case .level = $0 { true } else { false } } }; menu.prefs.names = ["Ana"]; menu.prefs.colors = [0]; menu.prefs.bots = [-1]; menu.prefs.setup = Setup(course: 6, count: 3); show(); for h in menu.all { if case .tee = h.hit { click(CGPoint(x: h.r.midX, y: h.r.midY)); n += 1; break } }
+        print("clicks: \(n) in the menu"); fflush(stdout); inGame(0)
+    }
+    private func inGame(_ tries: Int) {
+        guard let g = game, tries < 200 else { print("clicks: the round did not start"); exit(1) }
+        if g.phase != .aim || g.botTurn { g.skip(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.inGame(tries + 1) }; return }
+        var clubs = Set<Int>(), shots = Set<String>(); let b = hud.bounds
+        for y in stride(from: b.minY, to: b.maxY, by: 9) { for x in stride(from: b.minX, to: min(b.maxX, 620), by: 40) { let q = CGPoint(x: x, y: y); if !hud.choosing { choose(true); hud.update(g) }; guard let k = hud.spot(q) else { continue }; click(q); if let c = k.club { clubs.insert(c) } else if let s = k.style { shots.insert("\(g.club) \(s)") }; for c in Club.bag.indices where k.club == c { for s in Style.of(c) { g.play(s); shots.insert("\(c) \(s)"); if !hud.choosing { choose(true) }; hud.update(g) } } } }
+        choose(false); let e = { self.menu.display() }; pause(true); e(); pick(.resume); pause(true); e(); pick(.quitRound); e(); print("clicks: \(clubs.count) clubs, \(shots.count) club and shot pairs, paused and left"); exit(clubs.count == Club.bag.count ? 0 : 1)
+    }
+
     // MARK: menu
     /// Builds the best-known hole of a course for behind the menu. Only one is kept.
+    private static let scenery = DispatchQueue(label: "scenery", qos: .userInitiated)
     private func scene(_ i: Int) {
         guard scenes[i] == nil, building.insert(i).inserted else { return }; let d = renderer.device
-        DispatchQueue.global(qos: .userInitiated).async { let c = Course.all[i], s = Stage(Hole(c.holes[c.star], c.theme), d); DispatchQueue.main.async { self.building.remove(i); if i == self.course && self.game == nil { self.scenes = [i: s] } } }
+        Self.scenery.async {
+            // Somebody looking through the courses has often moved on by the time it is this one's turn.
+            guard DispatchQueue.main.sync(execute: { let on = i == self.course && self.game == nil; if !on { self.building.remove(i) }; return on }) else { return }; let c = Course.all[i], s = Stage(Hole(c.holes[c.star], c.theme), d); DispatchQueue.main.async { self.building.remove(i); if i == self.course && self.game == nil { self.scenes = [i: s] } } }
     }
     private var course: Int { link.role == .none ? menu.prefs.setup.course : link.setup.course }
     private func pick(_ h: Hit) {
@@ -90,7 +111,7 @@ final class App: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWindowDeleg
         case .copyCode: if let c = link.code { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c, forType: .string); menu.copied = true }
         case .tint(let i): menu.prefs.colors[i] = free(menu.prefs.colors[i], menu.prefs.colors); case .meTint: menu.prefs.tint = (menu.prefs.tint + 1) % 8
         case .drop(let i): if menu.prefs.names.count > 1 { menu.prefs.names.remove(at: i); menu.prefs.colors.remove(at: i); menu.prefs.bots?.remove(at: i) }
-        case .bot: menu.addBot(); case .level(let i): menu.prefs.bots?[i] = ((menu.prefs.bots?[i] ?? 0) + 1) % 3
+        case .bot: menu.addBot(); case .level(let i): if let k = menu.prefs.bot(i) { menu.prefs.bots?[i] = (k + 1) % 3 }
         case .course(let i): setup { $0.course = i }; scene(i); case .mode(let m): setup { $0.mode = m }; case .count(let n): setup { $0.count = n }
         case .tee: var s = menu.prefs.setup; s.seed = .random(in: 1...999_999); begin(Game(s, menu.prefs.names.indices.map { { i in var p = Player(id: i, name: menu.prefs.names[i], color: menu.prefs.colors[i]); p.bot = menu.prefs.bot(i); return p }($0) }, renderer: renderer, sound: sound))
         case .host: menu.copied = false; do { try link.host(name: menu.prefs.me, color: menu.prefs.tint, setup: menu.prefs.setup); link.stopLooking() } catch { menu.note = ("Could not host: \(error.localizedDescription)", CACurrentMediaTime()) }

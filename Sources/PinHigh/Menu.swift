@@ -25,6 +25,7 @@ final class MenuView: NSView {
     override func hitTest(_ p: NSPoint) -> NSView? { nil }
 
     func point(_ p: CGPoint?) { mouse = p }
+    var all: [(r: CGRect, id: String, hit: Hit)] { hits }
     func click(_ p: CGPoint) { if let h = hits.last(where: { $0.r.contains(p) }) { typing = nil; if case .slot(let i) = h.hit { if i < prefs.names.count { typing = i } else { add() } } else if case .me = h.hit { typing = 9 } else if case .code = h.hit { typing = 8 }; onHit?(h.hit) } else { typing = nil }; needsDisplay = true }
     private func add() { let n = prefs.names.count; guard n < 4 else { return }; prefs.names.append("Player \(n + 1)"); prefs.colors.append((0..<8).first { !prefs.colors.contains($0) } ?? 0); prefs.bots?.append(-1); typing = n }
     func addBot() { let n = prefs.names.count; guard n < 4 else { return }; prefs.names.append(["Chip", "Sandy", "Birdie", "Mulligan", "Ace"].first { !prefs.names.contains($0) } ?? "Bot"); prefs.colors.append((0..<8).first { !prefs.colors.contains($0) } ?? 0); if prefs.bots == nil { prefs.bots = prefs.names.dropLast().map { _ in -1 } }; prefs.bots!.append(1) }

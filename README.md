@@ -88,5 +88,6 @@ This runs the clubs, every hole, the rules, the swing and the link between Macs.
 ```sh
 .build/release/PinHigh --shots TestResults/shots --course 1   # a round for two, with pictures
 .build/release/PinHigh --pair --mode 0                        # two games joined over the network
+.build/release/PinHigh --quiet --clicks                       # presses every button, club and shot
 .build/release/PinHigh --bench                                # drawing speed
 ```
