@@ -22,8 +22,8 @@ public struct Shape: Equatable, Sendable {
     /// How far past the line the push is read, and how far to the side 1, 2 and 3 are drawn, in millimetres.
     public static let past = 9.0, side = 21.0
     /// From a place past the line, sideways from the start, to 1, 2 or 3. A short swing needs less.
-    static func reach(_ x: Double, _ pull: Double) -> Double { let k = lerp(0.6, 1, clamp(pull, 0, 1)), d = abs(x) / k; return (x < 0 ? -1 : 1) * clamp((d - 2.5) / 11, 0, 1) }
-    static func dial(_ a: Double) -> Double { let d = abs(a) * 180 / .pi; return (a < 0 ? -1 : 1) * clamp((d - 4) / 24, 0, 1) }
+    static func reach(_ x: Double, _ pull: Double) -> Double { let k = lerp(0.6, 1, clamp(pull, 0, 1)), d = abs(x) / k; return (x < 0 ? -1 : 1) * clamp((d - 2.0) / 9.8, 0, 1) }
+    static func dial(_ a: Double) -> Double { let d = abs(a) * 180 / .pi; return (a < 0 ? -1 : 1) * clamp((d - 3.3) / 21.5, 0, 1) }
 }
 public struct Stroke: Equatable { public var power: Double, curve: Double, push: Double, tempo: Double, shape = Shape() }
 
@@ -97,8 +97,8 @@ public final class SwingTracker {
     private func lift(_ now: Double) { if let p = finger, deepest > 0, crossed != nil || (p.y - top.y) / deepest > 0.45 { hit(now) } }
     private func hit(_ now: Double) {
         guard stroke == nil, id != nil, let p = finger else { return }
-        let a = angle(p) * 180 / .pi, v = max(speed(now), best), power = clamp(deepest / Self.full, 0.02, 1), need = 130 + 190 * power
-        let dead = 3.0, bent = a > 0 ? max(a - dead, 0) : min(a + dead, 0), tempo = putting ? 1 : clamp(v / need, 0.55, 1)
+        let a = angle(p) * 180 / .pi, v = max(speed(now), best), power = clamp(deepest / Self.full, 0.02, 1), need = 138 + 202 * power
+        let dead = 2.4, bent = a > 0 ? max(a - dead, 0) : min(a + dead, 0), tempo = putting ? 1 : clamp(v / need, 0.55, 1)
         slow = tempo < 0.9
         let s = putting ? Shape() : Shape(back: behind, through: across(p)); shape = s
         stroke = Stroke(power: power * tempo, curve: s.curve, push: putting ? clamp(bent, -30, 30) * .pi / 180 * 0.14 : s.push, tempo: tempo, shape: s)

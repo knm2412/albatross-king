@@ -2,15 +2,25 @@ import AppKit
 import simd
 import GolfCore
 
-enum Page: Int, CaseIterable { case here, near, how, settings, quit
-    var title: String { ["This Mac", "Play Online", "How to Play", "Settings", "Quit"][rawValue] }
-    var side: String { ["1 to 4 players", "Join code", "", "", ""][rawValue] }
-    var color: NSColor { let all: [(CGFloat, CGFloat, CGFloat)] = [(0.10, 0.58, 0.28), (0.10, 0.45, 0.80), (0.86, 0.52, 0.04), (0.45, 0.30, 0.80), (0.72, 0.12, 0.14)], c = all[rawValue]; return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1) } }
-enum Hit { case page(Page), slot(Int), tint(Int), drop(Int), course(Int), mode(Mode), count(Int), tee, me, meTint, host, join(Int), code, joinCode, copyCode, leave, start, toggle(Int), resume, quitRound, again, home, bot, level(Int) }
+enum Page: Int, CaseIterable { case here, near, shop, how, settings, quit
+    var title: String { ["This Mac", "Play Online", "Shop", "How to Play", "Settings", "Quit"][rawValue] }
+    var side: String { ["1 to 4 players", "Join code", "New clubs daily", "", "", ""][rawValue] }
+    var color: NSColor { let all: [(CGFloat, CGFloat, CGFloat)] = [(0.10, 0.58, 0.28), (0.10, 0.45, 0.80), (0.80, 0.24, 0.42), (0.86, 0.52, 0.04), (0.45, 0.30, 0.80), (0.72, 0.12, 0.14)], c = all[rawValue]; return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1) } }
+enum Hit { case page(Page), slot(Int), tint(Int), drop(Int), course(Int), mode(Mode), count(Int), tee, me, meTint, host, join(Int), code, joinCode, copyCode, leave, start, toggle(Int), resume, quitRound, again, home, bot, level(Int), buy(Int), wear(Int), swap(Int) }
 
 /// What the menu shows and changes. Kept between launches.
-struct Prefs: Codable { var names = ["Player 1"], colors = [0], me = "", tint = 0, setup = Setup(), sound = true, taps = true, grid = true, ring = true, best: [Int: Int] = [:], bots: [Int]?        // bots: how good each player's bot is, or -1 for a person
+struct Prefs: Codable { var names = ["Player 1"], colors = [0], me = "", tint = 0, setup = Setup(), sound = true, taps = true, grid = true, ring = true, best: [Int: Int] = [:], bots: [Int]?, coins: Int?, owned: [Int]?, worn: [Int]?        // owned and worn: clubs from the shop. bots: how good each player's bot is, or -1 for a person
     func bot(_ i: Int) -> Int? { bots.flatMap { $0.indices.contains(i) && $0[i] >= 0 ? $0[i] : nil } }
+    /// Everybody starts with enough for one common club.
+    var purse: Int { get { coins ?? 200 } set { coins = max(newValue, 0) } }
+    /// The look in use for each slot.
+    var kit: [Int] { get { let w = worn ?? []; return Slot.allCases.map { s in w.indices.contains(s.rawValue) && has(Item(w[s.rawValue], s)) ? w[s.rawValue] : 0 } } set { worn = newValue } }
+    func has(_ i: Item) -> Bool { i.look == 0 || (owned ?? []).contains(i.id) && Item.looks.indices.contains(i.look) }
+    /// Buys it and puts it in the bag. False when there are not enough coins, or it is already here.
+    mutating func buy(_ i: Item) -> Bool { guard !has(i), purse >= i.rarity.price else { return false }; purse -= i.rarity.price; owned = (owned ?? []) + [i.id]; wear(i); return true }
+    mutating func wear(_ i: Item) { guard has(i) else { return }; kit[i.slot.rawValue] = i.look }
+    /// The next one owned for this slot.
+    mutating func swap(_ s: Slot) { let mine = Item.looks.indices.filter { has(Item($0, s)) }, at = mine.firstIndex(of: kit[s.rawValue]) ?? 0; kit[s.rawValue] = mine[(at + 1) % mine.count] }
     /// Somebody playing alone gets an opponent the first time.
     mutating func greet() { if bots?.count != names.count { let new = bots == nil; bots = names.map { _ in -1 }; if new && names.count == 1 { names.append("Chip"); colors.append((0..<8).first { !colors.contains($0) } ?? 1); bots!.append(1) } } }
     static func load(_ d: UserDefaults) -> Prefs { d.data(forKey: "prefs").flatMap { try? JSONDecoder().decode(Prefs.self, from: $0) } ?? Prefs() }
@@ -21,7 +31,7 @@ struct Prefs: Codable { var names = ["Player 1"], colors = [0], me = "", tint = 
 final class MenuView: NSView {
     enum Look { case menu, pause, end }
     var prefs = Prefs(), page = Page.here, look = Look.menu, link: Link?, code = "", copied = false, note: (String, Double)?, host = true, onHit: ((Hit) -> Void)?, moved: (() -> Void)?
-    private var heat: [String: CGFloat] = [:], hits: [(r: CGRect, id: String, hit: Hit)] = [], focus: String?, mouse: CGPoint?, last = 0.0; private(set) var typing: Int?      // a slot, 9 for the name used with others, or 8 for a join code
+    private var heat: [String: CGFloat] = [:], hits: [(r: CGRect, id: String, hit: Hit)] = [], focus: String?, mouse: CGPoint?, last = 0.0, minute = 0; private(set) var typing: Int?      // a slot, 9 for the name used with others, or 8 for a join code
     override func hitTest(_ p: NSPoint) -> NSView? { nil }
 
     func point(_ p: CGPoint?) { mouse = p }
@@ -41,6 +51,7 @@ final class MenuView: NSView {
     func tick(_ now: Double) {
         let dt = min(now - last, 0.05); last = now; let was = focus; focus = mouse.flatMap { m in hits.last { $0.r.contains(m) }?.id }; if focus != was { if focus != nil { moved?() }; needsDisplay = true }
         for id in Set(heat.keys).union(focus.map { [$0] } ?? []) { let on = id == focus, v = (heat[id] ?? 0) + (on ? 1 : -1) * CGFloat(dt) / (on ? 0.36 : 0.26); if v != heat[id], !(on && heat[id] == 1) { needsDisplay = true }; heat[id] = v <= 0 ? nil : min(v, 1) }
+        if page == .shop, look == .menu, Int(now / 20) != minute { minute = Int(now / 20); needsDisplay = true }
         if typing != nil { needsDisplay = true }; if let n = note, now - n.1 > 5 { note = nil; needsDisplay = true }
     }
     private func option(_ r: CGRect, _ id: String, _ hit: Hit?, _ c: NSColor, on: Bool = false, radius: CGFloat = 10) {
@@ -65,12 +76,18 @@ final class MenuView: NSView {
         for (n, p) in Page.allCases.enumerated() { let r = CGRect(x: 56, y: H - 178 - CGFloat(n + 1) * 64, width: 268, height: 56), id = "\(Hit.page(p))"; option(r, id, .page(p), p.color, on: page == p); text(p.title, CGPoint(x: r.minX + 20 + 8 * (heat[id] ?? 0), y: r.midY - 14), 22, .bold); if !p.side.isEmpty { text(p.side, CGPoint(x: r.maxX - 14, y: r.midY - 8), 12, .semibold, NSColor(white: 1, alpha: 0.85), align: 1) } }
         if let n = note { let w = CGFloat(n.0.count) * 8.4 + 44, r = CGRect(x: max((W - w) / 2, 20), y: 22, width: w, height: 40); plate(r, 20, NSColor(srgbRed: 0.72, green: 0.16, blue: 0.12, alpha: 0.95)); text(n.0, CGPoint(x: r.midX, y: r.midY - 10), 16, .bold, align: 0.5, most: w - 20) }
         let a = CGRect(x: 372, y: 56, width: min(W - 372 - 56, 1080), height: H - 56 - 60)
-        switch page { case .here: here(a); case .near: near(a); case .how: how(a); case .settings: settings(a); case .quit: break }
+        switch page { case .here: here(a); case .near: near(a); case .shop: shop(a); case .how: how(a); case .settings: settings(a); case .quit: break }
     }
     private func logo(_ p: CGPoint, _ s: CGFloat) {
-        // Two lines, and the "i" of King is a flagstick in its hole.
+        // Two lines, and the "i" of King is a putter standing on its head, with a ball for the dot.
         let c = NSColor.white, z = s * 0.80; text("Albatross", CGPoint(x: p.x, y: p.y + s * 0.62), z, .black, c, face: .wide)
-        let q = CGPoint(x: p.x, y: p.y - s * 0.30), w = text("K", q, z, .black, gold, face: .wide), x = q.x + w + z * 0.13, base = q.y + z * 0.255; NSColor(white: 0, alpha: 0.7).setFill(); NSBezierPath(ovalIn: CGRect(x: x - z * 0.13, y: base - z * 0.055, width: z * 0.30, height: z * 0.11)).fill(); c.setFill(); CGRect(x: x, y: base, width: z * 0.06, height: z * 0.92).fill(); NSColor(srgbRed: 0.93, green: 0.18, blue: 0.13, alpha: 1).setFill(); let f = NSBezierPath(); f.move(to: CGPoint(x: x + z * 0.06, y: base + z * 0.92)); f.line(to: CGPoint(x: x + z * 0.46, y: base + z * 0.79)); f.line(to: CGPoint(x: x + z * 0.06, y: base + z * 0.64)); f.fill(); text("ng", CGPoint(x: x + z * 0.17, y: q.y), z, .black, gold, face: .wide)
+        let q = CGPoint(x: p.x, y: p.y - s * 0.30), w = text("K", q, z, .black, gold, face: .wide), x = q.x + w + z * 0.09, base = q.y + z * 0.245, red = NSColor(srgbRed: 0.93, green: 0.18, blue: 0.13, alpha: 1)
+        func bar(_ r: CGRect, _ k: CGFloat, _ c: NSColor) { c.setFill(); NSBezierPath(roundedRect: r, xRadius: k, yRadius: k).fill() }
+        // The shaft and its grip, then the head with a line to aim by.
+        bar(CGRect(x: x + z * 0.035, y: base + z * 0.08, width: z * 0.09, height: z * 0.40), z * 0.02, c); bar(CGRect(x: x + z * 0.005, y: base + z * 0.29, width: z * 0.15, height: z * 0.31), z * 0.06, red)
+        bar(CGRect(x: x - z * 0.01, y: base, width: z * 0.40, height: z * 0.165), z * 0.05, c); bar(CGRect(x: x + z * 0.23, y: base + z * 0.095, width: z * 0.045, height: z * 0.07), 0, red)
+        let b = CGPoint(x: x + z * 0.08, y: base + z * 0.755); dot(b, z * 0.115, c); for (u, v) in [(-0.045, 0.03), (0.03, 0.045), (0, -0.02), (0.06, -0.02), (-0.05, -0.045), (0.02, -0.07)] as [(CGFloat, CGFloat)] { dot(CGPoint(x: b.x + z * u, y: b.y + z * v), z * 0.014, NSColor(white: 0.66, alpha: 1)) }
+        text("ng", CGPoint(x: x + z * 0.44, y: q.y), z, .black, gold, face: .wide)
     }
     /// Course, game and length, all in view at once. One line beside each heading tells about what is chosen or pointed at.
     private func game(_ a: CGRect, _ top: CGFloat, _ s: Setup, live: Bool) -> CGFloat {
@@ -114,14 +131,35 @@ final class MenuView: NSView {
         let b = game(a, y - 14, l.setup, live: boss); button(CGRect(x: a.maxX - 230 - 184, y: b, width: 170, height: 58), "Leave", .leave, Page.quit.color, size: 20)
         if boss { button(CGRect(x: a.maxX - 230, y: b, width: 230, height: 58), l.players.count > 1 ? "Tee Off" : "Play Alone", .start, NSColor(srgbRed: 0.90, green: 0.58, blue: 0.04, alpha: 1), size: 24) } else { let r = CGRect(x: a.maxX - 230, y: b, width: 230, height: 58); option(r, "", nil, .gray); text("Waiting for the host", CGPoint(x: r.midX, y: r.midY - 10), 17, .semibold, align: 0.5) }
     }
+    static let shades: [Rarity: NSColor] = [.plain: NSColor(white: 0.75, alpha: 1), .common: NSColor(srgbRed: 0.45, green: 0.85, blue: 0.50, alpha: 1), .rare: NSColor(srgbRed: 0.36, green: 0.70, blue: 1, alpha: 1), .epic: NSColor(srgbRed: 0.80, green: 0.52, blue: 1, alpha: 1), .legendary: gold]
+    private func coin(_ p: CGPoint, _ r: CGFloat) { dot(p, r, NSColor(srgbRed: 0.78, green: 0.50, blue: 0.08, alpha: 1)); dot(p, r * 0.82, gold); dot(p, r * 0.52, NSColor(srgbRed: 0.90, green: 0.64, blue: 0.12, alpha: 1)) }
+    private func picture(_ i: Item, _ r: CGRect, _ round: CGFloat) { NSGraphicsContext.saveGraphicsState(); NSBezierPath(roundedRect: r, xRadius: round, yRadius: round).addClip(); if let g = Cards.club(i.id) { let k = g.size, z = max(r.width / k.width, r.height / k.height); g.draw(in: CGRect(x: r.midX - k.width * z / 2, y: r.midY - k.height * z / 2, width: k.width * z, height: k.height * z), from: .zero, operation: .sourceOver, fraction: 1) } else { night.setFill(); r.fill() }; NSGraphicsContext.restoreGraphicsState() }
+    /// Six clubs a day, and under them what is in the bag now.
+    private func shop(_ a: CGRect) {
+        let wait = Shop.wait(), purse = "\(prefs.purse)", w = NSAttributedString(string: purse, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 28, weight: .black)]).size().width
+        head("Today's clubs", a.minX, a.maxY - 24); text("New ones in " + (wait >= 60 ? "\(wait / 60) h \(wait % 60) min" : "\(wait) min"), CGPoint(x: a.minX + 146, y: a.maxY - 21), 14, .semibold, gold)
+        text(purse, CGPoint(x: a.maxX, y: a.maxY - 32), 28, .black, gold, align: 1); coin(CGPoint(x: a.maxX - w - 20, y: a.maxY - 14), 12)
+        let gap: CGFloat = 14, bag: CGFloat = min(150, a.height * 0.21), cw = (a.width - gap * 2) / 3, ch = (a.height - 44 - bag - 48 - gap) / 2, foot: CGFloat = 84
+        for (n, i) in Shop.today(Shop.day()).enumerated() {
+            let r = CGRect(x: a.minX + CGFloat(n % 3) * (cw + gap), y: a.maxY - 44 - CGFloat(n / 3 + 1) * (ch + gap) + gap, width: cw, height: ch), has = prefs.has(i), on = prefs.kit[i.slot.rawValue] == i.look, can = prefs.purse >= i.rarity.price, id = "shop\(i.id)", tone = MenuView.shades[i.rarity]!
+            option(r, id, has ? .wear(i.id) : .buy(i.id), Page.shop.color, on: false, radius: 14); picture(i, CGRect(x: r.minX + 5, y: r.minY + foot, width: r.width - 10, height: r.height - foot - 5), 10)
+            let q = CGRect(x: r.minX + 14, y: r.maxY - 36, width: CGFloat(i.rarity.name.count) * 8.4 + 20, height: 23); plate(q, 11.5, night.withAlphaComponent(0.85)); text(i.rarity.name, CGPoint(x: q.midX, y: q.minY + 4), 12.5, .heavy, tone, align: 0.5)
+            text(i.name, CGPoint(x: r.minX + 16, y: r.minY + 50), 19, .bold, most: r.width - 32); text(i.gain, CGPoint(x: r.minX + 16, y: r.minY + 20), 15, .bold, tone, most: r.width - 156)
+            let b = CGRect(x: r.maxX - 128, y: r.minY + 12, width: 114, height: 34); plate(b, 9, on ? NSColor(white: 1, alpha: 0.16) : has ? NSColor(white: 1, alpha: 0.9) : can ? gold : NSColor(white: 1, alpha: 0.16)); if has { text(on ? "In your bag" : "Use", CGPoint(x: b.midX, y: b.midY - 9), 15, .bold, on ? .white : .black, align: 0.5) } else { coin(CGPoint(x: b.minX + 24, y: b.midY), 9); text("\(i.rarity.price)", CGPoint(x: b.minX + 40, y: b.midY - 11), 18, .heavy, can ? .black : NSColor(white: 1, alpha: 0.7)) }
+            tone.withAlphaComponent(0.9).setStroke(); let e = NSBezierPath(roundedRect: r.insetBy(dx: 1, dy: 1), xRadius: 13, yRadius: 13); e.lineWidth = on ? 3.5 : 1.5; e.stroke()
+        }
+        head("Your bag", a.minX, a.minY + bag + 10); text("Click to swap. Every hole pays coins, and birdies pay double.", CGPoint(x: a.minX + 100, y: a.minY + bag + 13), 14, .semibold, NSColor(white: 1, alpha: 0.85), most: a.width - 100)
+        let sw = (a.width - gap * 4) / 5; for s in Slot.allCases { let i = Item(prefs.kit[s.rawValue], s), r = CGRect(x: a.minX + CGFloat(s.rawValue) * (sw + gap), y: a.minY, width: sw, height: bag), n = Item.looks.indices.filter { prefs.has(Item($0, s)) }.count, tone = MenuView.shades[i.rarity]!
+            option(r, "swap\(s.rawValue)", .swap(s.rawValue), Page.shop.color, radius: 12); picture(i, CGRect(x: r.minX + 4, y: r.minY + 48, width: r.width - 8, height: r.height - 52), 9); text(i.name, CGPoint(x: r.minX + 10, y: r.minY + 26), 14, .bold, most: r.width - 20); text(i.gain, CGPoint(x: r.minX + 10, y: r.minY + 8), 12, .bold, tone, most: r.width - 60); text("\(n) owned", CGPoint(x: r.maxX - 10, y: r.minY + 8), 11.5, .medium, NSColor(white: 1, alpha: 0.7), align: 1) }
+    }
     private func how(_ a: CGRect) {
         head("Pull back to a letter, push through to a number", a.minX, a.maxY - 24); let sh: CGFloat = 178; nineShots(CGRect(x: a.minX, y: a.maxY - 40 - sh, width: a.width, height: sh), focus == nil ? "B2" : nil, big: true)
         let names = ["Slice", "Fade", "Right", "Fade", "Straight", "Draw", "Left", "Draw", "Hook"], cw = (a.width - 8) / 9; for i in 0..<9 { text(names[i], CGPoint(x: a.minX + 4 + (CGFloat(i) + 0.5) * cw, y: a.maxY - 40 - 26), 13, .bold, focus == nil && i == 4 ? .black : gold, align: 0.5) }
-        let rows: [(String, String, String)] = [("swing", "Swing", "One finger. Pull back for power, push through to hit."), ("bend", "Aim off", "A3 and C1 are one straight line. The ball flies that way."), ("aim", "Aim", "Two fingers, side to side. Or press V and click where it should land."), ("club", "Change club", "Two fingers, up or down. Or press C and click one."), ("click", "Shot types", "Click for punch, flop, stinger and more. Each club has its own."), ("putt", "Putt", "The same swing, shorter. The arrows run downhill.")]
+        let rows: [(String, String, String)] = [("swing", "Swing", "One finger. Pull back for power, push through to hit."), ("bend", "Aim off", "A3 and C1 are one straight line. The ball flies that way."), ("aim", "Aim", "Two fingers, side to side. Or click and pick where it lands."), ("club", "Change club", "Two fingers, up or down. Or press C and click one."), ("s", "Shot types", "Press S for punch, flop, stinger and more. Or press C and click one."), ("putt", "Putt", "The same swing, shorter. The arrows run downhill.")]
         let gap: CGFloat = 14, top = a.maxY - 54 - sh, w = (a.width - gap * 2) / 3, h = min((top - a.minY - 40) / 2 - gap, 214)
         for (i, q) in rows.enumerated() { let r = CGRect(x: a.minX + CGFloat(i % 3) * (w + gap), y: top - CGFloat(i / 3 + 1) * (h + gap) + gap, width: w, height: h); plate(r, 14, night.withAlphaComponent(0.74)); let ph = min(h - 84, 124), p = CGRect(x: r.midX - ph * 0.82, y: r.maxY - ph - 14, width: ph * 1.64, height: ph); hand(q.0, p); text(q.1, CGPoint(x: r.minX + 16, y: r.minY + 40), 18, .bold, gold)
             NSAttributedString(string: q.2, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.white]).draw(in: CGRect(x: r.minX + 16, y: r.minY + 4, width: w - 28, height: 36)) }
-        text("Hold Space: look ahead, or speed up a shot     V: top view     C: clubs and shots     M: sound     1 to 4: say something to the others     Esc: pause", CGPoint(x: a.minX, y: top - 2 * (h + gap) - 14), 15, .semibold, most: a.width)
+        text("Hold Space: look ahead, or speed up a shot     Click: pick the landing spot     C: clubs and shots     M: sound     1 to 4: say something to the others     Esc: pause", CGPoint(x: a.minX, y: top - 2 * (h + gap) - 14), 15, .semibold, most: a.width)
     }
     /// A small trackpad with where the fingers go, as dotted lines.
     private func hand(_ k: String, _ r: CGRect) {
@@ -132,6 +170,7 @@ final class MenuView: NSView {
         case "bend": path([CGPoint(x: g.x - 6, y: g.y + u * 0.2), CGPoint(x: g.x - 26, y: g.y - u * 0.34)], .white); path([CGPoint(x: g.x - 10, y: g.y - u * 0.34), CGPoint(x: g.x + 32, y: g.y + u * 0.36)], c); dot(CGPoint(x: g.x - 6, y: g.y + u * 0.2), 8, c)
         case "aim": for y in [-0.14, 0.14] as [CGFloat] { path([CGPoint(x: g.x - 34, y: g.y + u * y), CGPoint(x: g.x + 38, y: g.y + u * y)], c); dot(CGPoint(x: g.x - 34, y: g.y + u * y), 8, c) }
         case "club": for x in [-15, 15] as [CGFloat] { path([CGPoint(x: g.x + x, y: g.y - u * 0.28), CGPoint(x: g.x + x, y: g.y + u * 0.32)], c); dot(CGPoint(x: g.x + x, y: g.y - u * 0.28), 8, c) }
+        case "s": let q = CGRect(x: g.x - u * 0.24, y: g.y - u * 0.24, width: u * 0.48, height: u * 0.48); plate(q, 9, NSColor(white: 1, alpha: 0.2)); text("S", CGPoint(x: g.x, y: g.y - u * 0.17), u * 0.28, .black, c, align: 0.5)
         default: dot(g, 8, c); for q in [17, 26] as [CGFloat] { let o = NSBezierPath(ovalIn: CGRect(x: g.x - q, y: g.y - q, width: q * 2, height: q * 2)); o.lineWidth = 2.5; c.withAlphaComponent(q == 17 ? 0.8 : 0.4).setStroke(); o.stroke() } }
     }
     private func settings(_ a: CGRect) {
@@ -148,5 +187,7 @@ final class MenuView: NSView {
 /// The little picture of each course, made once with --cards.
 enum Cards {
     static let folder = Bundle.main.url(forResource: "cards", withExtension: nil) ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Resources/cards")
+    static let clubs = Bundle.main.url(forResource: "clubs", withExtension: nil) ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Resources/clubs")
+    private static var held: [Int: NSImage] = [:]; static func club(_ i: Int) -> NSImage? { if let g = held[i] { return g }; let g = NSImage(contentsOf: clubs.appendingPathComponent("\(i).jpg")); held[i] = g; return g }
     private static var got: [Int: NSImage] = [:]; static func of(_ i: Int) -> NSImage? { if let g = got[i] { return g }; let g = NSImage(contentsOf: folder.appendingPathComponent("\(i).jpg")); got[i] = g; return g }
 }

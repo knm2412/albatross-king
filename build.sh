@@ -7,7 +7,7 @@ BIN="$(swift build -c release --show-bin-path)/PinHigh"
 APP="build/Albatross King.app"
 rm -rf "$APP" build/PinHigh.iconset; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/PinHigh"
-cp -R Sources/PinHigh/Resources/Shaders.metal Sources/PinHigh/Resources/cards Sources/PinHigh/Resources/air Sources/GolfCore/Resources/courses "$APP/Contents/Resources/"
+cp -R Sources/PinHigh/Resources/Shaders.metal Sources/PinHigh/Resources/cards Sources/PinHigh/Resources/air Sources/PinHigh/Resources/clubs Sources/GolfCore/Resources/courses "$APP/Contents/Resources/"
 "$BIN" --icon build/PinHigh.iconset
 iconutil -c icns build/PinHigh.iconset -o "$APP/Contents/Resources/PinHigh.icns"
 cat > "$APP/Contents/Info.plist" <<'P'
@@ -19,7 +19,7 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleIdentifier</key><string>local.pinhigh.lab</string>
 <key>CFBundleIconFile</key><string>PinHigh</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.5</string>
+<key>CFBundleShortVersionString</key><string>0.6</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.sports-games</string>
 <key>NSHighResolutionCapable</key><true/>

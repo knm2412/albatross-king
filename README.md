@@ -56,6 +56,19 @@ Putting is the same swing, only shorter. The gold line on the power bar is right
 
 Stroke Play, Match Play, Skins, Points Rush, Knockout, Speed Golf, Short Bag, Storm, Closest to the Pin, Long Drive and Bullseye. The menu says in one line how each is won.
 
+## Shop
+
+Every hole pays coins: 25 for a par, 50 for a birdie, 100 for an eagle and 250 for a hole in one. Spend them on clubs in the shop, which has six new ones each day at midnight, the same six for everybody.
+
+| | Price | Driver, woods, irons, wedges | Putter |
+|---|---|---|---|
+| Common | 200 | +2% distance | 15% straighter putts |
+| Rare | 500 | +4% distance | 30% straighter putts |
+| Epic | 1100 | +7% distance | 45% straighter putts |
+| Legendary | 2500 | +10% distance | 60% straighter putts |
+
+![The shop](docs/shop.jpg)
+
 ## Courses
 
 All 57 are real, 18 holes each, from Bandon Dunes and St Andrews to Doral and Bethpage Black. The outlines come from OpenStreetMap and the heights from AWS Terrain Tiles.
@@ -101,3 +114,5 @@ This runs the clubs, every hole, the rules, the swing and the link between Macs.
 .build/release/PinHigh --air sounds                          # checks the birds and the hits
 .build/release/PinHigh --bench                                # drawing speed
 ```
+
+   

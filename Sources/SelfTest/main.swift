@@ -33,6 +33,8 @@ if only == nil || only == "clubs" {
         for (p, curve) in [(1.0, 0.0), (0.5, 0.0), (1.0, 1.0), (1.0, 0.5)] { var f = Flight(at: h.tee); play(&f, Shot(club: i, power: p, curve: curve), h); let l = f.landedAt ?? f.p; out.append(String(format: "%3.0f yd carry, %3.0f total, %+4.0f side, top %2.0f m", -l.z / yard, -f.p.z / yard, l.x / yard, f.apex - h.tee.y)); if curve == 0 && p == 1 { check(abs(-l.z - c.carry) < c.carry * 0.12 + 6, "\(c.name) carries about \(Int(c.carry / yard)) yd, got \(Int(-l.z / yard))") }; if curve == 1 { check(l.x > 2.5, "\(c.name) bends right") } }
         print(c.short, out.joined(separator: " | "))
     }
+    // Bought clubs hit exactly as much farther as they say, and plain ones are untouched.
+    for (i, c) in Club.bag.enumerated() where !c.putter { func far(_ b: Double) -> Double { var f = Flight(at: h.tee); f.hit(Shot(club: i, boost: b), on: .tee); while f.state == .air && f.landedAt == nil { f.step(h) }; return hypot((f.landedAt ?? f.p).x - h.tee.x, (f.landedAt ?? f.p).z - h.tee.z) }; let plain = far(1); for r in [Rarity.common, .rare, .epic, .legendary] { let k = far(1 + r.far) / plain; check(abs(k - 1 - r.far) < 0.015, "\(c.name) \(r.name) goes \(k) times as far") } }
 }
 if only == nil || only == "holes" {
     // Every hole there is, or one part of them: holes 0/4, 1/4 ...
@@ -55,6 +57,11 @@ if only == nil || only == "holes" {
     lines.forEach { print($0) }; for b in bad.flatMap({ $0 }) { check(false, b) }; passed += total; print(String(format: "holes took %.1f s", Date().timeIntervalSince(t0)))
 }
 if only == nil || only == "rules" {
+    // The shop: six different ones a day, the right kinds, and everything comes round.
+    for start in [-40, 0, 9490, 12345] { var seen = Set<Int>(); for d in start..<(start + 20) { let t = Shop.today(d); seen.formUnion(t.map(\.id)); check(t.count == 6 && Set(t.map(\.id)).count == 6 && Set(t.map(\.slot)).count == 5 && t.map(\.rarity) == [.legendary, .epic, .rare, .rare, .common, .common] && t == Shop.today(d), "the shop on day \(d): \(t.map(\.name))") }; check(seen.count == 40, "only \(seen.count) of 40 in twenty days") }
+    do { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "America/New_York")!; func at(_ m: Int, _ d: Int, _ h: Int, _ n: Int) -> Date { c.date(from: DateComponents(year: 2026, month: m, day: d, hour: h, minute: n))! }
+        check(Shop.day(at(12, 29, 0, 0), c) == Shop.day(at(12, 29, 23, 59), c) && Shop.day(at(12, 30, 0, 0), c) == Shop.day(at(12, 29, 23, 59), c) + 1, "the shop changes at midnight"); check(Shop.wait(at(12, 29, 23, 30), c) == 30 && Shop.wait(at(3, 8, 0, 0), c) == 23 * 60, "minutes to midnight"); check(Shop.day(at(3, 9, 0, 0), c) == Shop.day(at(3, 8, 0, 0), c) + 1, "one day over the clock change") }
+    check(Shop.coins(strokes: 1, par: 3) == 250 && Shop.coins(strokes: 2, par: 5) == 200 && Shop.coins(strokes: 3, par: 4) == 2 * Shop.coins(strokes: 4, par: 4) && Shop.coins(strokes: 9, par: 4) == 5, "what holes pay")
     // The same shot always ends in the same place.
     let h = Hole(Course.practice.holes[1], .park); var a = Flight(at: h.tee), b = Flight(at: h.tee); play(&a, Shot(club: 6, power: 0.9, curve: 0.3), h); play(&b, Shot(club: 6, power: 0.9, curve: 0.3), h); check(a.p == b.p, "a shot repeats exactly")
     // Every shot type does what it says, for every club that has it.

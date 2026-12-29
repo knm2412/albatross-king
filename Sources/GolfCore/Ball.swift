@@ -12,15 +12,15 @@ public struct Club: Equatable {
         Club(name: "Putter", short: "PT", carry: 0, loft: 0, rpm: 0),
     ]
     public static var putterIndex: Int { bag.count - 1 }
-    /// How fast each club must send the ball to carry 5%, 10% ... 100% of its distance over flat ground. Worked out once by hitting them.
+    /// How fast each club must send the ball to carry 5%, 10% ... 120% of its distance over flat ground. Past 100% is for better clubs. Worked out once by hitting them.
     static let speeds: [[Double]] = bag.map { c in
         guard !c.putter else { return [] }
-        var low = 1.0; return (0...20).map { k in
+        var low = 1.0; return (0...24).map { k in
             guard k > 0 else { return 0 }; var a = low, b = 95.0; let want = c.carry * Double(k) / 20
             for _ in 0..<15 { let m = (a + b) / 2; if Flight.carry(c, speed: m) < want { a = m } else { b = m } }; low = a; return (a + b) / 2
         }
     }
-    static func speed(_ i: Int, _ power: Double) -> Double { let t = speeds[i], f = clamp(power, 0, 1) * 20, k = min(Int(f), 19); return lerp(t[k], t[k + 1], f - Double(k)) }
+    static func speed(_ i: Int, _ power: Double) -> Double { let t = speeds[i], f = clamp(power, 0, 1.2) * 20, k = min(Int(f), 23); return lerp(t[k], t[k + 1], f - Double(k)) }
     static let top: [Double] = bag.indices.map { bag[$0].putter ? 0 : speeds[$0][20] }
 }
 
@@ -41,7 +41,9 @@ public struct Shot: Codable, Equatable {
     public var club = 0, power = 1.0, heading = 0.0, curve = 0.0, style = Style.normal
     /// Putter only: how far full power rolls on flat ground.
     public var range = 10.0
-    public init(club: Int = 0, power: Double = 1, heading: Double = 0, curve: Double = 0, style: Style = .normal, range: Double = 10) { self.club = club; self.power = power; self.heading = heading; self.curve = curve; self.style = style; self.range = range }
+    /// How much farther than a plain one this club hits.
+    public var boost = 1.0
+    public init(club: Int = 0, power: Double = 1, heading: Double = 0, curve: Double = 0, style: Style = .normal, range: Double = 10, boost: Double = 1) { self.boost = boost; self.club = club; self.power = power; self.heading = heading; self.curve = curve; self.style = style; self.range = range }
 }
 
 public enum BallState: Int, Codable { case rest, air, roll, holed, water, out
@@ -63,7 +65,7 @@ public struct Flight {
     public mutating func hit(_ s: Shot, on lie: Surface, slope: V2 = V2()) {
         let c = Club.bag[s.club], d = way(s.heading); from = p; dry = p; time = 0; landedAt = nil; apex = p.y; lipped = false; still = 0; events = []; inCup = false
         if c.putter { v = d * (2 * Surface.greenDrag * s.range * clamp(s.power, 0, 1)).squareRoot(); state = .roll; back = 0; tilt = 0; return }
-        let speed = Club.speed(s.club, s.power * lie.share(c)); var loft = c.loft * .pi / 180, spin = c.rpm * lie.spinShare * (0.35 + 0.65 * speed / Club.top[s.club]), k = 1.0
+        let speed = Club.speed(s.club, clamp(s.power, 0, 1) * lie.share(c) * s.boost); var loft = c.loft * .pi / 180, spin = c.rpm * lie.spinShare * (0.35 + 0.65 * speed / Club.top[s.club]), k = 1.0
         let y = s.style.way; spin *= y.spin; loft *= y.loft; k = y.speed
         back = spin * 2 * .pi / 60; tilt = s.curve * 0.62
         v = (d * cos(loft) + V3(0, sin(loft), 0)) * speed * k; state = .air; p.y += 0.03

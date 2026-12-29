@@ -79,22 +79,29 @@ final class App: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWindowDeleg
         func press(_ want: (Hit) -> Bool) { show(); for i in 0..<menu.all.count { guard menu.all.indices.contains(i), want(menu.all[i].hit) else { continue }; let r = menu.all[i].r; click(CGPoint(x: r.midX, y: r.midY)); n += 1; if case .course = menu.all[i].hit { continue }; show() } }
         func safe(_ h: Hit) -> Bool { switch h { case .page, .tee, .host, .join, .joinCode, .copyCode, .start, .leave, .quitRound, .home, .again, .resume: false; default: true } }
         menu.prefs = Prefs(); menu.prefs.greet()
-        for p in [Page.here, .near, .how, .settings, .here] { pick(.page(p)); for _ in 0..<2 { press(safe) } }
+        for p in [Page.here, .near, .shop, .how, .settings, .here] { pick(.page(p)); for _ in 0..<2 { press(safe) } }
+        // The shop: too poor, then rich, then swapping back.
+        let sold = Shop.today(Shop.day()); func tell(_ ok: Bool, _ s: String) { if !ok { print("clicks: shop: \(s)"); exit(1) } }; menu.prefs.owned = nil; menu.prefs.worn = nil; menu.prefs.coins = nil; pick(.page(.shop)); show()
+        func tap(_ id: String) { guard let h = menu.all.last(where: { $0.id == id }) else { print("clicks: shop: nothing called \(id)"); exit(1) }; click(CGPoint(x: h.r.midX, y: h.r.midY)); show(); n += 1 }
+        tap("shop\(sold[0].id)"); tell(menu.prefs.purse == 200 && !menu.prefs.has(sold[0]), "sold on credit"); menu.prefs.coins = 9000; for i in sold { tap("shop\(i.id)"); tell(menu.prefs.has(i) && menu.prefs.kit[i.slot.rawValue] == i.look, "\(i.name) not bought") }
+        tell(menu.prefs.purse == 9000 - sold.reduce(0) { $0 + $1.rarity.price }, "wrong change: \(menu.prefs.purse)"); let left = menu.prefs.purse; tap("shop\(sold[0].id)"); tell(menu.prefs.purse == left, "paid twice"); let s0 = sold[0].slot; tap("swap\(s0.rawValue)"); tell(menu.prefs.kit[s0.rawValue] != sold[0].look, "swap"); tell(Prefs.load(store).owned == menu.prefs.owned && Prefs.load(store).purse == left, "not saved")
+        menu.prefs.owned = Item.all.map(\.id); menu.prefs.kit = [7, 7, 7, 7, 7]; pick(.page(.here)); show()
         for _ in 0..<3 { pick(.bot) }; for _ in 0..<4 { press { if case .level = $0 { true } else { false } } }; menu.prefs.names = ["Ana"]; menu.prefs.colors = [0]; menu.prefs.bots = [-1]; menu.prefs.setup = Setup(course: 6, count: 3); show(); for h in menu.all { if case .tee = h.hit { click(CGPoint(x: h.r.midX, y: h.r.midY)); n += 1; break } }
         print("clicks: \(n) in the menu"); fflush(stdout); inGame(0)
     }
     private func inGame(_ tries: Int) {
-        guard let g = game, tries < 200 else { print("clicks: the round did not start"); exit(1) }
+        guard let g = game, tries < 400 else { print("clicks: the round did not start, \(game.map { "stuck in \($0.phase)" } ?? "Tee Off did nothing")"); exit(1) }
         if g.phase != .aim || g.botTurn { g.skip(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.inGame(tries + 1) }; return }
-        var clubs = Set<Int>(), shots = Set<String>(); let b = hud.bounds
+        func tell(_ ok: Bool, _ s: String) { if !ok { print("clicks: \(s)"); exit(1) } }; var clubs = Set<Int>(), shots = Set<String>(); let b = hud.bounds
         for y in stride(from: b.minY, to: b.maxY, by: 9) { for x in stride(from: b.minX, to: min(b.maxX, 620), by: 40) { let q = CGPoint(x: x, y: y); if !hud.choosing { choose(true); hud.update(g) }; guard let k = hud.spot(q) else { continue }; click(q); if let c = k.club { clubs.insert(c) } else if let s = k.style { shots.insert("\(g.club) \(s)") }; for c in Club.bag.indices where k.club == c { for s in Style.of(c) { g.play(s); shots.insert("\(c) \(s)"); if !hud.choosing { choose(true) }; hud.update(g) } } } }
+        tell(g.kit == [7, 7, 7, 7, 7] && abs(g.boost(0) - 1.1) < 1e-9 && g.boost(Club.putterIndex) == 1, "the clubs are not in the round")
         choose(false); g.take(0); top(true); guard g.planning else { print("clicks: no view from above"); exit(1) }; var spots = 0, worst = 0.0; let W = b.width, H = b.height
         for i in 1..<12 { for j in 1..<12 { let q = CGPoint(x: b.minX + W * CGFloat(i) / 12, y: b.minY + H * CGFloat(j) / 12); if hud.covers(q) { continue }; hover(q); hud.update(g); spots += 1; guard let a = g.advice, a >= 0.04, a <= 1 else { print("clicks: power \(String(describing: g.advice)) from above"); exit(1) }; if a < 1, a > 0.05, let t = g.target, let s = g.spot(t, aspect: Float(W / H), from: g.above) { worst = max(worst, hypot(Double(s.x) - Double(q.x / W), Double(s.y) - Double(q.y / H))) } } }
         print("clicks: \(spots) spots from above, ring off the pointer by at most \(String(format: "%.4f", worst)) of the screen"); if worst > 0.01 { exit(1) }; click(CGPoint(x: b.midX, y: b.midY)); if hud.choosing || g.planning || g.want == nil { print("clicks: a click did not set the spot"); exit(1) }
         // The power panel: every button by a click, and the picture down close.
         fingers = 1; g.tracker.cancel(); held = false; click(CGPoint(x: b.midX, y: b.midY)); fingers = 0; hud.update(g); guard g.planning else { print("clicks: a click while aiming does not open the top view"); exit(1) }
         var at: [Int: CGPoint] = [:]; for x in stride(from: b.minX, to: b.maxX, by: 6) { let q = CGPoint(x: x, y: 110); if let k = hud.knob(q) { switch k { case .close: at[0] = q; case .less: at[1] = q; case .more: at[2] = q; case .power(let v): if v < 0.55 { at[3] = q }; case .done: at[4] = q } } }; guard at.count == 5 else { print("clicks: power panel has \(at.count) of 5 parts"); exit(1) }
-        func tell(_ ok: Bool, _ s: String) { if !ok { print("clicks: \(s)"); exit(1) } }; func press(_ i: Int) { click(at[i]!); hud.update(g) }
+        func press(_ i: Int) { click(at[i]!); hud.update(g) }
         press(3); let p0 = g.wantPower, w0 = g.want!; tell(abs(p0 - 0.55) < 0.05, "the bar gives \(p0)"); press(2); tell(abs(g.wantPower - p0 - 0.01) < 0.001 && g.want! > w0, "plus"); press(1); press(1); tell(abs(g.wantPower - p0 + 0.01) < 0.001 && g.want! < w0, "minus")
         press(0); tell(g.closeUp && abs(Double(g.above.look.x - g.target!.x)) < 0.01 && Double(simd_distance(g.above.eye, g.target!)) < 60, "close up does not look at the spot"); press(2); tell(abs(Double(g.above.look.z - g.target!.z)) < 0.01, "close up does not follow the power"); let w1 = g.want!; hover(CGPoint(x: b.midX, y: b.height * 0.7)); tell(g.want! == w1, "the spot slides off after setting the power")
         click(CGPoint(x: b.midX, y: b.height * 0.62)); tell(g.planning && g.want! > w1, "clicking the ground does not move the spot"); let w2 = g.want!; press(4); tell(!g.planning && !hud.choosing && g.want == w2 && abs((g.advice ?? 0) - g.wantPower) < 0.01, "done does not keep the spot"); print("clicks: power panel and close up")
@@ -117,6 +124,8 @@ final class App: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWindowDeleg
         switch h {
         case .page(let p): if p == .quit { NSApp.terminate(nil); return }; if p != .near && link.role != .none { menu.note = ("Leave the game first", CACurrentMediaTime()); menu.page = .near } else { menu.page = p }; if menu.page == .near { link.look() } else { link.stopLooking() }
         case .slot, .me, .code: break
+        case .buy(let n): let i = Item(n); if menu.prefs.buy(i) { sound.play(.cup); sound.play(.cheer, 0.4) } else { menu.note = ("\(i.rarity.price - menu.prefs.purse) more coins for that one. Play a few holes", CACurrentMediaTime()) }
+        case .wear(let n): menu.prefs.wear(Item(n)); case .swap(let s): menu.prefs.swap(Slot(rawValue: s)!)
         case .joinCode: link.stopLooking(); link.join(code: menu.code, name: menu.prefs.me, color: menu.prefs.tint)
         case .copyCode: if let c = link.code { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c, forType: .string); menu.copied = true }
         case .tint(let i): menu.prefs.colors[i] = free(menu.prefs.colors[i], menu.prefs.colors); case .meTint: menu.prefs.tint = (menu.prefs.tint + 1) % 8
@@ -153,7 +162,7 @@ final class App: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWindowDeleg
     private func zoom() { guard let g = game, g.planning else { return }; g.close(!g.closeUp); g.hold(); sound.play(.click) }
     /// The pointer moves the landing spot, unless it is over a panel.
     func hover(_ p: CGPoint) { guard let g = game, g.planning, !g.pinned, !paused, !hud.covers(p) else { return }; g.place(Double(p.x / hud.bounds.width), Double(p.y / hud.bounds.height), aspect: Double(hud.bounds.width / hud.bounds.height)) }
-    private func begin(_ g: Game) { game = g; over = false; paused = false; menu.look = .menu; menu.isHidden = true; hud.choosing = false; g.tap = { [unowned self, unowned g] in if !g.botTurn { self.buzz($0) } }; scenes = [:]; shownCourse = -1; apply(); lock(NSApp.isActive); if busy == nil { busy = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Playing golf") } }
+    private func begin(_ g: Game) { game = g; g.kit = menu.prefs.kit; g.earn = { [unowned self] in self.menu.prefs.purse += $0; self.menu.prefs.save(self.store) }; over = false; paused = false; menu.look = .menu; menu.isHidden = true; hud.choosing = false; g.tap = { [unowned self, unowned g] in if !g.botTurn { self.buzz($0) } }; scenes = [:]; shownCourse = -1; apply(); lock(NSApp.isActive); if busy == nil { busy = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Playing golf") } }
     private func leave() { hud.choosing = false; game = nil; paused = false; over = false; menu.look = .menu; menu.isHidden = false; menu.needsDisplay = true; lock(false); if let b = busy { ProcessInfo.processInfo.endActivity(b); busy = nil }; scene(course) }
     private func pause(_ on: Bool) { guard let g = game, !over else { return }; hud.choosing = false; paused = on; g.tracker.cancel(); g.looking = false; g.fast = false; g.plan(false); menu.look = on ? .pause : .menu; menu.isHidden = !on; menu.needsDisplay = true; lock(!on) }
     private func heard(_ m: Message) {
@@ -165,7 +174,7 @@ final class App: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWindowDeleg
     func touched(_ f: [Finger], pad: V2?, at t: Double) {
         // A quick tap moves on when there is nothing to hit.
         if fingers == 0, f.count == 1 { tapAt = (t, f[0].pos) } else if f.count > 1 { tapAt = nil } else if f.isEmpty, let (a, _) = tapAt { if t - a < 0.25, !paused { game?.skip() }; tapAt = nil } else if let (_, p) = tapAt, let q = f.first?.pos, hypot(p.x - q.x, p.y - q.y) > 4 { tapAt = nil }
-        fingers = f.count; if hud.choosing { return }; if held { if f.isEmpty { held = false }; return }; guard let g = game, !paused, !over, !g.botTurn else { return }; if let p = pad { g.tracker.pad = p }; g.tracker.update(f, at: t); if g.tracker.stroke != nil && g.phase == .aim { hud.swings += 1; store.set(hud.swings, forKey: "swings") }
+        fingers = f.count; if hud.choosing { return }; if held { if f.isEmpty { held = false }; return }; guard let g = game, !paused, !over, !g.botTurn else { return }; if let p = pad { g.tracker.pad = p }; g.tracker.update(f, at: t); g.swish(); if g.tracker.stroke != nil && g.phase == .aim { hud.swings += 1; store.set(hud.swings, forKey: "swings") }
     }
     func click(_ p: CGPoint) {
         if !menu.isHidden { menu.click(p); return }; guard let g = game else { return }; if hud.choosing { let above = g.planning; if let q = hud.spot(p) { if let c = q.club { g.take(c); if Style.of(c).count < 2, !above { choose(false) } } else if let s = q.style { g.play(s); if !above { choose(false) } } } else if above, let k = hud.knob(p) { turn(k) } else if hud.onMap(p) { top(!above) } else if above, hud.covers(p) {} else if above, g.pinned { g.loosen(); hover(p); if g.closeUp { g.hold() } } else { hover(p); choose(false) }; return }; if g.botTurn { g.skip(); return }

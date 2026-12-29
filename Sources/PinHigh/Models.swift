@@ -5,7 +5,7 @@ import GolfCore
 
 /// One corner of a triangle. The layout matches `Vert` in the shaders: 40 bytes.
 struct Vert { var x, y, z, nx, ny, nz, u, v: Float; var c: SIMD4<UInt8>; var m: Float }
-enum Mat: Float { case matte = 0, bark, leaf, needle, frond, metal, gloss, ball, cloth, glow, rock, cactus, bush, outer }
+enum Mat: Float { case matte = 0, bark, leaf, needle, frond, metal, gloss, ball, cloth, glow, rock, cactus, bush, outer, face, carbon, rubber }
 
 struct Mesh {
     var v: [Vert] = [], mat = Mat.matte, col = F3(1, 1, 1), alpha: Float = 1
@@ -86,24 +86,6 @@ enum Gear {
     static func marker() -> Mesh { var m = Mesh(); m.style(.gloss, F3(0.90, 0.72, 0.16)); m.globe(F3(0, 0.07, 0), F3(0.085, 0.085, 0.085), 12, 16); return m }
     /// The grip's end, where the head sits behind the ball, and the pivot between the shoulders. The ball is at 0 and the target is along -z.
     static let hands = F3(-0.56, 0.90, 0.02), heel = F3(-0.045, 0.045, 0.045), pivot = F3(-0.80, 1.42, 0.02)
-    /// kind: 0 driver, 1 wood, 2 iron, 3 wedge, 4 putter.
-    static func club(_ kind: Int) -> Mesh {
-        var m = Mesh(); let up = normalize(hands - heel), grip = hands - up * 0.27
-        m.style(.metal, kind < 2 ? F3(0.10, 0.10, 0.12) : F3(0.72, 0.73, 0.76)); m.tube([heel, grip], [0.0048, 0.0072], sides: 12); m.style(.matte, F3(0.045, 0.045, 0.05)); m.tube([grip, grip + up * 0.05, hands], [0.0105, 0.0118, 0.0135], sides: 14); m.style(.gloss, F3(0.95, 0.70, 0.15)); m.tube([grip - up * 0.012, grip], [0.0098, 0.0104], sides: 12); m.style(.matte, F3(0.03, 0.03, 0.03)); m.tube([heel, heel + up * 0.05], [0.0074, 0.0066], sides: 12)
-        if kind < 2 {
-            let s: Float = kind == 0 ? 1 : 0.78, c = F3(0.0, 0.030 * s, 0.075 * s + 0.028); m.style(.gloss, kind == 0 ? F3(0.055, 0.055, 0.065) : F3(0.30, 0.03, 0.04))
-            m.globe(c, F3(0.058, 0.030, 0.056) * s, 16, 28) { n in 1 - 0.10 * max(n.z, 0) + (n.z < -0.55 ? 0.02 : 0) }; m.style(.gloss, F3(0.95, 0.70, 0.15)); m.quad(c + F3(-0.0025, 0.0305 * s, -0.045 * s), c + F3(0.0025, 0.0305 * s, -0.045 * s), c + F3(0.0025, 0.0318 * s, 0.010 * s), c + F3(-0.0025, 0.0318 * s, 0.010 * s), [F3(0, 1, 0)])
-            m.style(.metal, F3(0.80, 0.80, 0.82)); let f = c.z - 0.053 * s; m.quad(F3(-0.044 * s, 0.008, f + 0.004), F3(0.044 * s, 0.008, f + 0.004), F3(0.040 * s, 0.054 * s, f + 0.013), F3(-0.040 * s, 0.054 * s, f + 0.013), [F3(0, 0.15, -1)])
-        } else if kind < 4 {
-            let lean: Float = kind == 2 ? 0.024 : 0.046, tall: Float = kind == 2 ? 0.052 : 0.062, z: Float = 0.026; m.style(.metal, F3(0.80, 0.81, 0.84))
-            let a = F3(-0.045, 0.004, z), b = F3(0.040, 0.004, z), c = F3(0.044, tall, z + lean), d = F3(-0.045, tall * 0.55, z + lean * 0.55), t = F3(0, 0, 0.017), t2 = F3(0, 0, 0.006); let n = normalize(cross(b - a, c - a))
-            m.quad(a, b, c, d, [-n.z > 0 ? n : -n]); m.quad(a + t, b + t, c + t2, d + t2, [F3(0, 0.3, 1)]); m.quad(d, c, c + t2, d + t2, [F3(0, 1, 0)]); m.quad(a, b, b + t, a + t, [F3(0, -1, 0)]); m.quad(b, b + t, c + t2, c, [F3(1, 0, 0)]); m.quad(a, a + t, d + t2, d, [F3(-1, 0, 0)])
-        } else {
-            m.style(.metal, F3(0.62, 0.63, 0.66)); func box(_ a: F3, _ b: F3) { let c = (0..<8).map { F3($0 & 1 == 0 ? a.x : b.x, $0 & 2 == 0 ? a.y : b.y, $0 & 4 == 0 ? a.z : b.z) }; for (i, n) in [([0, 1, 3, 2], F3(0, 0, -1)), ([4, 5, 7, 6], F3(0, 0, 1)), ([0, 1, 5, 4], F3(0, -1, 0)), ([2, 3, 7, 6], F3(0, 1, 0)), ([0, 2, 6, 4], F3(-1, 0, 0)), ([1, 3, 7, 5], F3(1, 0, 0))] { m.quad(c[i[0]], c[i[1]], c[i[2]], c[i[3]], [n]) } }
-            box(F3(-0.055, 0.004, 0.026), F3(0.055, 0.028, 0.036)); box(F3(-0.050, 0.004, 0.036), F3(0.050, 0.011, 0.062)); m.style(.gloss, F3(0.95, 0.70, 0.15)); box(F3(-0.0012, 0.0285, 0.026), F3(0.0012, 0.0290, 0.036)); box(F3(-0.0012, 0.011, 0.036), F3(0.0012, 0.0116, 0.062))
-        }
-        return m
-    }
 }
 
 /// Pictures made in code: noise that repeats, leaves, and the flag.

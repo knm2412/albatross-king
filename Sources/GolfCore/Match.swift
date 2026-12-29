@@ -146,10 +146,10 @@ public func signed(_ n: Int) -> String { n == 0 ? "E" : n > 0 ? "+\(n)" : "\u{22
 /// Suggests a club and a line, like a caddie. Also plays whole rounds for the tests.
 public struct Caddie {
     /// Aims at the pin when it can be reached, and down the middle when it cannot.
-    public static func plan(_ h: Hole, from p: V3, tee: Bool, bag: [Int] = Array(Club.bag.indices)) -> (club: Int, heading: Double, target: V3, power: Double) {
+    public static func plan(_ h: Hole, from p: V3, tee: Bool, bag: [Int] = Array(Club.bag.indices), boost: (Int) -> Double = { _ in 1 }) -> (club: Int, heading: Double, target: V3, power: Double) {
         let lie = h.surface(p.x, p.z), left = flat(p, h.pin); if lie == .green || (lie == .fringe && left < 14) { return (Club.putterIndex, heading(from: p, to: h.pin), h.pin, 0) }
         let least = tee ? 0 : lie == .fairway || lie == .tee ? 1 : lie == .rough ? 2 : 3, clubs = bag.filter { $0 < Club.putterIndex }, first = clubs.first { $0 >= least } ?? clubs.last ?? 0
-        func far(_ c: Int) -> Double { Club.bag[c].carry * lie.share(Club.bag[c]) }
+        func far(_ c: Int) -> Double { Club.bag[c].carry * lie.share(Club.bag[c]) * boost(c) }
         // Uphill plays longer and downhill plays shorter.
         func plays(_ t: V3) -> Double { flat(p, t) + (t.y - p.y) * 0.9 }
         let s0 = h.along(p); var target = h.pin

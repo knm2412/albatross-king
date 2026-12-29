@@ -38,6 +38,7 @@ final class Sound {
         let pad = 4096, m = Int(3 * rate), n = Int(b.frameLength) - 2 * pad - m; guard n > m else { return nil }   // pad: the soft edges the file format adds
         for c in 0..<2 { let p = b.floatChannelData![c]; for i in 0..<n { p[i] = p[i + pad] }; for i in 0..<m { let u = Float(i) / Float(m) * .pi / 2; p[i] = p[i] * sin(u) + p[n + pad + i] * cos(u) } }; b.frameLength = AVAudioFrameCount(n); return b
     }
+    var singing: Bool { bed.has != nil }
     /// The next seconds of sound, when started silent.
     func listen(_ sec: Double, far: Bool = false) -> [[Float]] {
         let b = AVAudioPCMBuffer(pcmFormat: Self.stereo, frameCapacity: 735)!; var y: [[Float]] = [[], []]

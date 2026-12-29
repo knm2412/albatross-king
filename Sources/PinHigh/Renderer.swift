@@ -63,7 +63,7 @@ final class Stage {
 /// What to draw this frame, besides the hole.
 struct Frame {
     var camera = Camera(), time: Float = 0, wind = F3(), grid: Float = 0
-    var balls: [(p: F3, c: F3)] = [], club: (kind: Int, m: float4x4)?, lines: [Vert] = [], focus = F3(), blades = true, flag = true
+    var balls: [(p: F3, c: F3)] = [], club: (kind: Int, look: Int, m: float4x4)?, lines: [Vert] = [], focus = F3(), blades = true, flag = true
 }
 
 final class Renderer {
@@ -87,7 +87,7 @@ final class Renderer {
         pipes = made; noise = Paint.noise(d, q); leaf = Paint.leaves(d, q); blur = MPSImageGaussianBlur(device: d, sigma: 7); blur.edgeMode = .clamp
         let s = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: 1024, height: 1024, mipmapped: false); s.usage = [.renderTarget, .shaderRead]; s.storageMode = .private; small = d.makeTexture(descriptor: s)!
         func buf(_ m: Mesh) -> (MTLBuffer, Int) { (d.makeBuffer(bytes: m.v, length: m.v.count * 40, options: .storageModeShared)!, m.v.count) }
-        plants = Plants.all().map { $0.map(buf) }; gear = ["ball": buf(Gear.ball()), "pole": buf(Gear.pole()), "flag": buf(Gear.flag()), "marker": buf(Gear.marker())]; for k in 0..<5 { gear["club\(k)"] = buf(Gear.club(k)) }
+        plants = Plants.all().map { $0.map(buf) }; gear = ["ball": buf(Gear.ball()), "pole": buf(Gear.pole()), "flag": buf(Gear.flag()), "marker": buf(Gear.marker())]
         spare = (0..<3).map { _ in d.makeBuffer(length: 6 << 20, options: .storageModeShared)! }
     }
 
@@ -127,14 +127,14 @@ final class Renderer {
         do {
             let p = MTLRenderPassDescriptor(); p.depthAttachment.texture = small; p.depthAttachment.loadAction = .clear; p.depthAttachment.clearDepth = 1; p.depthAttachment.storeAction = .store; let e = c.makeRenderCommandEncoder(descriptor: p)!; e.setDepthStencilState(less); e.setDepthClipMode(.clamp); e.setRenderPipelineState(pipes["thingShadow"]!); e.setVertexBytes(&u.shB, length: 64, index: 2)
             func thing(_ g: (MTLBuffer, Int), _ m: float4x4) { var m = m; e.setVertexBytes(&m, length: 64, index: 1); e.setVertexBuffer(g.0, offset: 0, index: 0); e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: g.1) }
-            for (i, b) in f.balls.enumerated() where simd_distance(b.p, f.focus) < 3 { thing(gear["ball"]!, balls[i]) }; if let k = f.club { thing(gear["club\(k.kind)"]!, k.m) }; e.endEncoding()
+            for (i, b) in f.balls.enumerated() where simd_distance(b.p, f.focus) < 3 { thing(gear["ball"]!, balls[i]) }; if let k = f.club { thing(club(k.kind, k.look), k.m) }; e.endEncoding()
         }
         let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = T.color; p.colorAttachments[0].resolveTexture = T.hdr; p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .multisampleResolve; p.depthAttachment.texture = T.depth; p.depthAttachment.loadAction = .clear; p.depthAttachment.clearDepth = 0; p.depthAttachment.resolveTexture = T.far; p.depthAttachment.depthResolveFilter = .sample0; p.depthAttachment.storeAction = .multisampleResolve
         let e = c.makeRenderCommandEncoder(descriptor: p)!; e.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 2); e.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 2); e.setFragmentTexture(noise, index: 0); e.setFragmentTexture(s.shadow, index: 3); e.setFragmentTexture(small, index: 4); e.setDepthStencilState(near)
         // Leave out what is behind the camera or off to the side.
         let sideX = normalize(right - fwd * tx) , sideY = normalize(-right - fwd * tx); func seen(_ p: F3, _ r: Float) -> Bool { let q = p - cam.eye; return dot(q, fwd) > -r && dot(q, sideX) < r && dot(q, sideY) < r }
         func thing(_ g: (MTLBuffer, Int), _ m: float4x4) { var m = m; e.setVertexBytes(&m, length: 64, index: 1); e.setVertexBuffer(g.0, offset: 0, index: 0); e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: g.1) }
-        e.setRenderPipelineState(pipes["thing"]!); if let k = f.club { thing(gear["club\(k.kind)"]!, k.m) }; for b in balls { thing(gear["ball"]!, b) }
+        e.setRenderPipelineState(pipes["thing"]!); if let k = f.club { thing(club(k.kind, k.look), k.m) }; for b in balls { thing(gear["ball"]!, b) }
         let pin = F3(hole.pin), far = max(1, simd_distance(pin, cam.eye) / 55 * cam.fov / 50); if f.flag { thing(gear["pole"]!, move(pin) * size(F3(far, max(1, far * 0.42), far))); let d = atan2(-f.wind.z, f.wind.x), k = max(1, far * 0.42); thing(gear["flag"]!, move(pin) * turn(d, F3(0, 1, 0)) * size(F3(k, k, k))) }
         for x in [Float(-2.6), 2.6] { let q = hole.on(Double(x), -1.6); thing(gear["marker"]!, move(F3(q))) }
         e.setRenderPipelineState(pipes["ground"]!); e.setVertexBuffer(s.heights, offset: 0, index: 0); e.setFragmentTexture(s.edges, index: 1); e.setFragmentTexture(s.soil, index: 2)
@@ -154,6 +154,8 @@ final class Renderer {
         present(c); c.commit(); if wait { c.waitUntilCompleted() }
     }
     /// A picture to look at, for tests and the menu.
+    /// A club in one of its looks, made the first time it is wanted.
+    private func club(_ kind: Int, _ look: Int) -> (MTLBuffer, Int) { let k = "club\(kind) \(look)"; if let g = gear[k] { return g }; let m = Gear.club(kind, look), g = (device.makeBuffer(bytes: m.v, length: m.v.count * MemoryLayout<Vert>.stride, options: .storageModeShared)!, m.v.count); gear[k] = g; return g }
     func picture(_ f: Frame, _ w: Int, _ h: Int) -> CGImage {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false); d.usage = [.renderTarget, .shaderRead, .shaderWrite]; d.storageMode = .private; let t = device.makeTexture(descriptor: d)!; let b = device.makeBuffer(length: w * h * 4, options: .storageModeShared)!
         draw(f, into: t, wait: true); let c = queue.makeCommandBuffer()!, e = c.makeBlitCommandEncoder()!; e.copy(from: t, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: w, height: h, depth: 1), to: b, destinationOffset: 0, destinationBytesPerRow: w * 4, destinationBytesPerImage: w * h * 4); e.endEncoding(); c.commit(); c.waitUntilCompleted()
