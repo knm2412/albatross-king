@@ -1,0 +1,155 @@
+import AppKit
+import MetalKit
+import GolfCore
+
+/// Receives raw fingers and keys. Covers the whole window and draws nothing.
+final class TrackpadView: NSView {
+    unowned let app: App
+    init(_ a: App) { app = a; super.init(frame: .zero); allowedTouchTypes = [.indirect]; wantsRestingTouches = true }
+    required init?(coder: NSCoder) { fatalError() }
+    override var acceptsFirstResponder: Bool { true }
+    private func send(_ e: NSEvent) {
+        let on = e.touches(matching: .touching, in: self); var pad = V2(122, 74); if let s = on.first?.deviceSize, s.width > 0 { pad = V2(s.width, s.height) * 25.4 / 72 }       // points, 72 to the inch
+        app.touched(on.map { Finger(id: app.fingerID($0.identity), pos: V2($0.normalizedPosition.x, $0.normalizedPosition.y) * pad) }, pad: on.isEmpty ? nil : pad, at: e.timestamp)
+    }
+    override func touchesBegan(with e: NSEvent) { send(e) }
+    override func touchesMoved(with e: NSEvent) { send(e) }
+    override func touchesEnded(with e: NSEvent) { send(e) }
+    override func touchesCancelled(with e: NSEvent) { send(e) }
+    // Swallow ordinary gestures so two-finger moves never scroll or zoom anything.
+    override func scrollWheel(with e: NSEvent) {}
+    override func magnify(with e: NSEvent) {}
+    override func rotate(with e: NSEvent) {}
+    override func swipe(with e: NSEvent) {}
+    override func smartMagnify(with e: NSEvent) {}
+    override func rightMouseDown(with e: NSEvent) { if app.game != nil && app.menu.isHidden { app.choose(!app.hud.choosing) } else { app.click(e.locationInWindow) } }
+    override func mouseDown(with e: NSEvent) { app.click(e.locationInWindow) }
+    override func mouseMoved(with e: NSEvent) { app.menu.point(e.locationInWindow); app.hud.mouse = e.locationInWindow }
+    override func mouseDragged(with e: NSEvent) { app.menu.point(e.locationInWindow) }
+    override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)) }
+    override func keyDown(with e: NSEvent) { app.key(e) }
+    override func keyUp(with e: NSEvent) { if e.keyCode == 49 { app.game?.looking = false } }
+}
+
+/// Fills the screen without macOS full screen, which would put the game on a Space that swipes can slide away.
+final class GameWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+    override func constrainFrameRect(_ r: NSRect, to s: NSScreen?) -> NSRect { r }
+}
+
+final class App: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWindowDelegate {
+    private var window: GameWindow!, view: MTKView!, pad: TrackpadView!, renderer: Renderer!; let menu = MenuView(frame: .zero), hud = HUD(frame: .zero), sound = Sound(), link = Link()
+    private(set) var game: Game?; private var paused = false, locked = false, scenes: [Int: Stage] = [:], building = Set<Int>(), shownCourse = -1, demo = 0.0, ids: [NSObject: Int] = [:], nextID = 1, fingers = 0, tapAt: (Double, V2)?, held = false
+    private var displayLink: CADisplayLink?, watch: Timer?, last = CACurrentMediaTime(), sharp = Sharpness(), frames = 0, counted = CACurrentMediaTime(), busy: NSObjectProtocol?, over = false
+    /// --quiet: the real app in a window that cannot be seen, clicked or focused, playing by itself. For checking.
+    private let quiet = args.contains("--quiet"); private lazy var store = quiet ? UserDefaults(suiteName: "local.pinhigh.quiet")! : .standard; private var bot: Bot?, seen: [String] = [], rates: [Double] = []
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        let bar = NSMenu(), item = NSMenuItem(), sub = NSMenu(); bar.addItem(item); item.submenu = sub; sub.addItem(withTitle: "Quit Albatross King", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"); NSApp.mainMenu = bar
+        do { renderer = try Renderer() } catch { let a = NSAlert(); a.messageText = "Albatross King could not start its graphics"; a.informativeText = "\(error)"; a.runModal(); exit(1) }
+        menu.prefs = Prefs.load(store); menu.prefs.greet(); hud.swings = store.integer(forKey: "swings"); menu.link = link; NSEvent.isMouseCoalescingEnabled = false
+        let s = NSScreen.main!; window = GameWindow(contentRect: s.frame, styleMask: [.borderless], backing: .buffered, defer: false); window.title = "Albatross King"; window.delegate = self; window.isReleasedWhenClosed = false; window.backgroundColor = .black; window.acceptsMouseMovedEvents = true
+        view = MTKView(frame: .zero, device: renderer.device); view.colorPixelFormat = .bgra8Unorm; view.framebufferOnly = false; view.isPaused = true; view.enableSetNeedsDisplay = false; view.delegate = self; pad = TrackpadView(self); menu.wantsLayer = true; let c = NSView(); window.contentView = c
+        for v in [view!, hud, menu, pad!] as [NSView] { v.frame = c.bounds; v.autoresizingMask = [.width, .height]; c.addSubview(v) }
+        menu.onHit = { [unowned self] in self.pick($0) }; menu.moved = { [unowned self] in self.buzz(.alignment); self.sound.play(.tick, 0.6) }
+        link.changed = { [unowned self] in self.menu.needsDisplay = true }; link.heard = { [unowned self] in self.heard($0) }; link.lost = { [unowned self] w in if self.game?.link != nil { self.leave() }; self.menu.note = (w, CACurrentMediaTime()); self.menu.page = .near; self.link.look(); self.menu.needsDisplay = true }
+        apply(); startLink(); NotificationCenter.default.addObserver(self, selector: #selector(screenChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        // With the screen off nothing asks for frames. A game with others must still go on.
+        watch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in guard let self, CACurrentMediaTime() - self.last > 0.5 else { return }; if self.game?.link != nil { self.game?.step(CACurrentMediaTime() - self.last); self.last = CACurrentMediaTime() }; if self.window.isVisible, CACurrentMediaTime() - self.counted > 3 { self.counted = CACurrentMediaTime(); self.startLink() } }
+        if quiet { window.alphaValue = 0; window.ignoresMouseEvents = true; window.orderBack(nil); DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.menu.prefs.names = ["Ana", "Ben"]; self.menu.prefs.colors = [0, 1]; self.menu.prefs.bots = [-1, 1]; self.pick(.course(1)); self.pick(.course(2)); self.pick(.mode(.closest)); self.pick(.count(3)); self.bot = Bot(4); self.pick(.tee) } } else { window.makeKeyAndOrderFront(nil); window.makeFirstResponder(pad); NSApp.activate(ignoringOtherApps: true); NSApp.presentationOptions = [.autoHideDock, .autoHideMenuBar]; DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.sound.start() } }; if !menu.prefs.setup.valid { menu.prefs.setup = Setup() }; scene(course)
+    }
+    private func startLink() { displayLink?.invalidate(); displayLink = view.displayLink(target: self, selector: #selector(tick)); displayLink?.add(to: .main, forMode: .common) }
+    @objc private func tick() { view.draw() }
+    @objc private func screenChanged() { guard let s = window.screen ?? NSScreen.main else { return }; window.setFrame(s.frame, display: true); startLink() }
+    func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
+    func applicationWillTerminate(_ n: Notification) { lock(false); link.stop(); menu.prefs.save(store) }
+    func applicationWillResignActive(_ n: Notification) { if game != nil && !over { pause(true) } }
+    private func apply() { sound.on = menu.prefs.sound; game?.helpGrid = menu.prefs.grid; game?.helpRing = menu.prefs.ring; menu.prefs.save(store) }
+    private func buzz(_ p: NSHapticFeedbackManager.FeedbackPattern) { if menu.prefs.taps && !quiet { NSHapticFeedbackManager.defaultPerformer.perform(p, performanceTime: .now) } }
+    /// Holds the pointer still and out of sight while fingers are playing golf.
+    private func lock(_ on: Bool) {
+        guard on != locked, !quiet else { return }; locked = on; let f = window.frame, h = NSScreen.screens.first?.frame.height ?? f.height
+        if on { CGWarpMouseCursorPosition(CGPoint(x: f.midX, y: h - f.midY)); CGAssociateMouseAndMouseCursorPosition(0); NSCursor.hide(); menu.point(nil) } else { CGAssociateMouseAndMouseCursorPosition(1); NSCursor.unhide() }
+    }
+
+    // MARK: menu
+    /// Builds the best-known hole of a course for behind the menu. Only one is kept.
+    private func scene(_ i: Int) {
+        guard scenes[i] == nil, building.insert(i).inserted else { return }; let d = renderer.device
+        DispatchQueue.global(qos: .userInitiated).async { let c = Course.all[i], s = Stage(Hole(c.holes[c.star], c.theme), d); DispatchQueue.main.async { self.building.remove(i); if i == self.course && self.game == nil { self.scenes = [i: s] } } }
+    }
+    private var course: Int { link.role == .none ? menu.prefs.setup.course : link.setup.course }
+    private func pick(_ h: Hit) {
+        sound.play(.click); buzz(.generic); func setup(_ f: (inout Setup) -> Void) { if link.role == .host { var s = link.setup; f(&s); if !s.valid { s.count = Setup.counts(s.mode, s.course).last { $0 <= s.count } ?? 3 }; link.change(s); menu.prefs.setup = s } else { f(&menu.prefs.setup); if !menu.prefs.setup.valid { menu.prefs.setup.count = Setup.counts(menu.prefs.setup.mode, menu.prefs.setup.course).last { $0 <= menu.prefs.setup.count } ?? 3 } } }
+        func free(_ now: Int, _ taken: [Int]) -> Int { (1...8).map { (now + $0) % 8 }.first { !taken.contains($0) } ?? now }
+        switch h {
+        case .page(let p): if p == .quit { NSApp.terminate(nil); return }; if p != .near && link.role != .none { menu.note = ("Leave the game first", CACurrentMediaTime()); menu.page = .near } else { menu.page = p }; if menu.page == .near { link.look() } else { link.stopLooking() }
+        case .slot, .me, .code: break
+        case .joinCode: link.stopLooking(); link.join(code: menu.code, name: menu.prefs.me, color: menu.prefs.tint)
+        case .copyCode: if let c = link.code { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c, forType: .string); menu.copied = true }
+        case .tint(let i): menu.prefs.colors[i] = free(menu.prefs.colors[i], menu.prefs.colors); case .meTint: menu.prefs.tint = (menu.prefs.tint + 1) % 8
+        case .drop(let i): if menu.prefs.names.count > 1 { menu.prefs.names.remove(at: i); menu.prefs.colors.remove(at: i); menu.prefs.bots?.remove(at: i) }
+        case .bot: menu.addBot(); case .level(let i): menu.prefs.bots?[i] = ((menu.prefs.bots?[i] ?? 0) + 1) % 3
+        case .course(let i): setup { $0.course = i }; scene(i); case .mode(let m): setup { $0.mode = m }; case .count(let n): setup { $0.count = n }
+        case .tee: var s = menu.prefs.setup; s.seed = .random(in: 1...999_999); begin(Game(s, menu.prefs.names.indices.map { { i in var p = Player(id: i, name: menu.prefs.names[i], color: menu.prefs.colors[i]); p.bot = menu.prefs.bot(i); return p }($0) }, renderer: renderer, sound: sound))
+        case .host: menu.copied = false; do { try link.host(name: menu.prefs.me, color: menu.prefs.tint, setup: menu.prefs.setup); link.stopLooking() } catch { menu.note = ("Could not host: \(error.localizedDescription)", CACurrentMediaTime()) }
+        case .join(let i): if link.games.indices.contains(i) { let g = link.games[i]; link.join(g.end, name: menu.prefs.me, color: menu.prefs.tint) }
+        case .leave: link.stop(); link.look(); case .start: link.start()
+        case .toggle(let i): switch i { case 0: menu.prefs.sound.toggle(); case 1: menu.prefs.taps.toggle(); case 2: menu.prefs.grid.toggle(); default: menu.prefs.ring.toggle() }
+        case .resume: pause(false); case .quitRound, .home: let net = game?.link != nil; leave(); if net { link.stop(); link.look(); menu.page = .near }
+        case .again: if game?.link != nil { leave(); menu.page = .near; link.again() } else if let g = game { var s = g.setup; s.seed = .random(in: 1...999_999); begin(Game(s, g.players, renderer: renderer, sound: sound)) }
+        }
+        apply(); menu.needsDisplay = true
+    }
+    /// Opens the bag and lets go of the pointer, or closes it again. A finger still down does not start a swing.
+    func choose(_ on: Bool) {
+        guard let g = game, !paused, !over, on != hud.choosing, !on || (g.phase == .aim && !g.botTurn) else { return }; hud.choosing = on; g.tracker.cancel(); g.tracker.stroke = nil; g.tracker.clubs = 0; g.tracker.turn = 0; g.looking = false; held = true; tapAt = nil; sound.play(.click); lock(!on)
+        if on, !quiet { let p = CGPoint(x: 160, y: 420), f = window.frame, h = NSScreen.screens.first?.frame.height ?? f.height; CGWarpMouseCursorPosition(CGPoint(x: f.minX + p.x, y: h - f.minY - p.y)); hud.mouse = p } else { hud.mouse = nil }
+    }
+    private func begin(_ g: Game) { game = g; over = false; paused = false; menu.look = .menu; menu.isHidden = true; hud.choosing = false; g.tap = { [unowned self, unowned g] in if !g.botTurn { self.buzz($0) } }; scenes = [:]; shownCourse = -1; apply(); lock(NSApp.isActive); if busy == nil { busy = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Playing golf") } }
+    private func leave() { hud.choosing = false; game = nil; paused = false; over = false; menu.look = .menu; menu.isHidden = false; menu.needsDisplay = true; lock(false); if let b = busy { ProcessInfo.processInfo.endActivity(b); busy = nil }; scene(course) }
+    private func pause(_ on: Bool) { guard let g = game, !over else { return }; hud.choosing = false; paused = on; g.tracker.cancel(); g.looking = false; menu.look = on ? .pause : .menu; menu.isHidden = !on; menu.needsDisplay = true; lock(!on) }
+    private func heard(_ m: Message) {
+        switch m { case .start(let p, let s): link.stopLooking(); begin(Game(s, p, renderer: renderer, sound: sound, link: link)); case .lobby: if game != nil && over { leave(); menu.page = .near }; menu.needsDisplay = true; if scenes[course] == nil && game == nil { scene(course) }; default: game?.heard(m) }
+    }
+
+    // MARK: fingers and keys
+    func fingerID(_ i: NSCopying & NSObjectProtocol) -> Int { let o = i as! NSObject; if let n = ids[o] { return n }; if ids.count > 60 { ids = [:] }; ids[o] = nextID; nextID += 1; return ids[o]! }
+    func touched(_ f: [Finger], pad: V2?, at t: Double) {
+        // A quick tap moves on when there is nothing to hit.
+        if fingers == 0, f.count == 1 { tapAt = (t, f[0].pos) } else if f.count > 1 { tapAt = nil } else if f.isEmpty, let (a, _) = tapAt { if t - a < 0.25, !paused { game?.skip() }; tapAt = nil } else if let (_, p) = tapAt, let q = f.first?.pos, hypot(p.x - q.x, p.y - q.y) > 4 { tapAt = nil }
+        fingers = f.count; if hud.choosing { return }; if held { if f.isEmpty { held = false }; return }; guard let g = game, !paused, !over, !g.botTurn else { return }; if let p = pad { g.tracker.pad = p }; g.tracker.update(f, at: t); if g.tracker.stroke != nil && g.phase == .aim { hud.swings += 1; store.set(hud.swings, forKey: "swings") }
+    }
+    func click(_ p: CGPoint) {
+        if !menu.isHidden { menu.click(p); return }; guard let g = game else { return }; if hud.choosing { if let q = hud.spot(p) { if let c = q.club { g.take(c); if Style.of(c).count < 2 { choose(false) } } else if let s = q.style { g.play(s); choose(false) } } else { choose(false) }; return }; if g.botTurn { g.skip(); return }
+        // A real press has a finger on the pad. A tap that macOS turned into a click does not, and must not change the shot.
+        if g.phase == .aim { if fingers > 0 { g.cycle() } } else { g.skip() }
+    }
+    func key(_ e: NSEvent) {
+        if !menu.isHidden, menu.key(e) { apply(); return }; if e.keyCode == 53 { if hud.choosing { choose(false); return }; if game != nil && !over { pause(!paused) }; return }; if e.charactersIgnoringModifiers == "m" { menu.prefs.sound.toggle(); apply(); menu.needsDisplay = true; return }
+        guard let g = game, !paused, !over else { return }; if g.botTurn { if [49, 36].contains(e.keyCode) { g.skip() }; return }; if !e.isARepeat, e.charactersIgnoringModifiers?.lowercased() == "c" { choose(!hud.choosing); return }; let fine = e.modifierFlags.contains(.shift) ? 0.25 : 1.0
+        switch e.keyCode { case 123: g.turn(by: -0.012 * fine); case 124: g.turn(by: 0.012 * fine); case 126: if !e.isARepeat { g.change(1) }; case 125: if !e.isARepeat { g.change(-1) }
+        case 49, 36: if !e.isARepeat { if g.phase == .aim { if e.keyCode == 49 { g.looking = true } } else { g.skip() } }
+        default: if e.isARepeat { return }; if e.charactersIgnoringModifiers == "s" { g.cycle() } else if let c = e.characters, let n = Int(c), (1...4).contains(n) { g.remark(n - 1) } }
+    }
+
+    // MARK: frames
+    func mtkView(_ v: MTKView, drawableSizeWillChange s: CGSize) {}
+    func draw(in v: MTKView) {
+        let now = CACurrentMediaTime(), dt = min(now - last, 0.1); last = now; frames += 1; if !menu.isHidden { menu.tick(now) }
+        var f: Frame?; if let g = game {
+            if hud.choosing && g.phase != .aim { choose(false) }; if !g.botTurn { bot?.step(g, dt) }; if !paused || g.link != nil { g.step(dt) }; hud.isHidden = false; hud.update(g); f = g.stage == nil ? nil : g.frame()
+            if g.phase == .over && !over { over = true; paused = false; lock(false); menu.host = g.link?.role != .guest; menu.look = .end; menu.isHidden = false; menu.needsDisplay = true; let s = g.setup; if g.shared && s.mode == .stroke && s.count == Course.all[s.course].holes.count, let b = g.players.indices.filter({ g.players[$0].bot == nil }).map({ g.match.toPar($0) }).min() { menu.prefs.best[s.course] = min(menu.prefs.best[s.course] ?? 99, b); apply() } }
+        } else { hud.isHidden = true; if let s = scenes[course] { if shownCourse != course { renderer.show(s); shownCourse = course; sound.outside(s.hole.theme) }; demo += dt; f = drone(s.hole, demo) } else { scene(course); if let s = renderer.stage, shownCourse >= 0 { demo += dt; f = drone(s.hole, demo) } } }
+        if let f, renderer.stage != nil, let d = v.currentDrawable { renderer.renderScale = sharp.scale; renderer.draw(f, into: d.texture) { $0.present(d) } }
+        if let g = game, bot != nil { let k = "\(g.phase)"; if seen.last != k { seen.append(k); if k == "board" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { g.skip() } }; if k == "over" { print("quiet: \(seen.joined(separator: " "))\nframes a second: \(rates.map { Int($0) }), sharpness \(sharp.scale), \(g.match.near)"); exit(0) } } }
+        if now - counted >= 1 { let fps = Double(frames) / (now - counted); rates.append(fps); if quiet { print("quiet \(rates.count)s: \(Int(fps)) fps, \(game.map { "\($0.phase) hole \($0.match.hole)" } ?? "menu")"); fflush(stdout) }; if game != nil || !scenes.isEmpty { _ = sharp.step(fps: fps, goal: Double(min(window.screen?.maximumFramesPerSecond ?? 60, 120)), gpu: renderer.gpuMS) }; frames = 0; counted = now }
+    }
+}
+/// A slow flight over a hole, for behind the menu.
+func drone(_ h: Hole, _ t: Double) -> Frame {
+    let u = 0.5 - 0.5 * cos(t * 0.045 + 0.7), s = h.length * (0.10 + 0.62 * u), p = F3(h.point(at: s)), q = F3(h.point(at: min(s + 90, h.length))), d = simd_normalize(q - p + F3(0, 0, -0.01)); var f = Frame(); f.time = Float(t); f.wind = F3(2, 0, -1.5); f.blades = false; f.focus = p; let side = Float(sin(t * 0.07)) * 16
+    var e = p - d * 26 + F3(side - 6, 15, 0); e.y = max(e.y, Float(h.height(Double(e.x), Double(e.z))) + 7); f.camera = Camera(eye: e, look: q + F3(-10, 2, 0), fov: 50); return f
+}
+func postcard(_ h: Hole) -> Frame { let p = F3(h.pin); var f = Frame(); f.time = 2; if h.spec.site != nil { let q = F3(h.point(at: max(h.length - 75, 0))), d = normalize(F3(p.x - q.x, 0, p.z - q.z)), s = F3(-d.z, 0, d.x); f.blades = false; f.focus = p; var e = p - d * 48 - s * 14; e.y = max(p.y, Float(h.height(Double(e.x), Double(e.z)))) + 15; f.wind = F3(2, 0, -1); f.camera = Camera(eye: e, look: p + d * 12, fov: 46); return f }; f.wind = F3(2, 0, -1); f.blades = false; let e = F3(-16, 11, 36); f.camera = Camera(eye: p + e, look: p + F3(0, 1, 0), fov: 46); f.focus = p; return f }
