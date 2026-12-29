@@ -67,6 +67,8 @@ Every hole pays coins: 25 for a par, 50 for a birdie, 100 for an eagle and 250 f
 | Epic | 1100 | +7% distance | 45% straighter putts |
 | Legendary | 2500 | +10% distance | 60% straighter putts |
 
+The brands are Wilson, Mizuno, Ping, Cobra, TaylorMade, Callaway, PXG and Titleist. The club designs, rarities and distances are made up for the game. This game is not made, sponsored or approved by any of these companies, and their names are their own trademarks.
+
 ![The shop](docs/shop.jpg)
 
 ## Courses

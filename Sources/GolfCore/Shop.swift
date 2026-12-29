@@ -18,7 +18,7 @@ public struct Item: Equatable {
     public let id: Int; public var look: Int { id / 5 }; public var slot: Slot { Slot(rawValue: id % 5)! }
     public init(_ id: Int) { self.id = id }
     public init(_ look: Int, _ slot: Slot) { id = look * 5 + slot.rawValue }
-    public static let looks: [(name: String, rarity: Rarity)] = [("Starter", .plain), ("Clover", .common), ("Harbor", .common), ("Copperline", .rare), ("Night Carbon", .rare), ("Crimson", .epic), ("Arctic", .epic), ("Black Gold", .legendary), ("White Albatross", .legendary)]
+    public static let looks: [(name: String, rarity: Rarity)] = [("Starter", .plain), ("Wilson", .common), ("Mizuno", .common), ("Ping", .rare), ("Cobra", .rare), ("TaylorMade", .epic), ("Callaway", .epic), ("PXG", .legendary), ("Titleist", .legendary)]
     public static let all: [Item] = (0..<(looks.count * 5)).map { Item($0) }
     public var rarity: Rarity { Item.looks[look].rarity }
     public var name: String { "\(Item.looks[look].name) \(slot.name)" }

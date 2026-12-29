@@ -6,14 +6,14 @@ struct Finish {
     var head: F3, trim: F3, metal: F3, shaft: F3, carbon = false, shiny = false       // shiny: the head itself is metal
     static let all: [Finish] = [
         Finish(head: F3(0.07, 0.075, 0.085), trim: F3(0.62, 0.64, 0.67), metal: F3(0.66, 0.67, 0.70), shaft: F3(0.70, 0.71, 0.74)),
-        Finish(head: F3(0.03, 0.30, 0.13), trim: F3(0.95, 0.96, 0.92), metal: F3(0.66, 0.68, 0.68), shaft: F3(0.06, 0.24, 0.12)),
+        Finish(head: F3(0.94, 0.94, 0.94), trim: F3(0.80, 0.03, 0.06), metal: F3(0.68, 0.68, 0.70), shaft: F3(0.74, 0.03, 0.05)),
         Finish(head: F3(0.04, 0.16, 0.46), trim: F3(0.40, 0.78, 1.0), metal: F3(0.62, 0.67, 0.74), shaft: F3(0.05, 0.14, 0.34)),
-        Finish(head: F3(0.70, 0.36, 0.22), trim: F3(0.13, 0.09, 0.08), metal: F3(0.74, 0.42, 0.28), shaft: F3(0.16, 0.12, 0.11), shiny: true),
+        Finish(head: F3(0.045, 0.05, 0.055), trim: F3(0.05, 0.74, 0.70), metal: F3(0.50, 0.52, 0.54), shaft: F3(0.05, 0.05, 0.055)),
         Finish(head: F3(0.11, 0.12, 0.14), trim: F3(0.66, 0.96, 0.12), metal: F3(0.30, 0.31, 0.34), shaft: F3(0.06, 0.06, 0.07), carbon: true),
         Finish(head: F3(0.62, 0.02, 0.05), trim: F3(0.96, 0.96, 0.96), metal: F3(0.40, 0.40, 0.43), shaft: F3(0.45, 0.02, 0.04), carbon: true),
         Finish(head: F3(0.93, 0.96, 0.99), trim: F3(0.16, 0.66, 0.96), metal: F3(0.72, 0.78, 0.84), shaft: F3(0.88, 0.92, 0.96)),
         Finish(head: F3(0.07, 0.07, 0.075), trim: F3(0.88, 0.60, 0.25), metal: F3(0.86, 0.61, 0.30), shaft: F3(0.05, 0.05, 0.05), carbon: true),
-        Finish(head: F3(0.97, 0.96, 0.92), trim: F3(0.90, 0.63, 0.28), metal: F3(0.82, 0.81, 0.79), shaft: F3(0.88, 0.63, 0.31))]
+        Finish(head: F3(0.20, 0.205, 0.22), trim: F3(0.94, 0.95, 0.97), metal: F3(0.84, 0.85, 0.87), shaft: F3(0.10, 0.10, 0.11), shiny: true)]
 }
 
 extension Mesh {
