@@ -29,7 +29,7 @@ static float3 sky(float3 d, constant U &u) {
     return c + u.sunCol.rgb * (0.030 * pow(s, 5.0) + 0.10 * pow(s, 60.0));
 }
 static float3 haze(float3 c, float3 w, constant U &u) {
-    float3 v = w - u.cam.xyz; float d = length(v); v /= d; float k = 1 - exp(-d * (u.fwd.w == 1 ? 0.00036 : 0.00042) * exp(-max(w.y, 0.0) * 0.004));
+    float3 v = w - u.cam.xyz; float d = length(v); v /= d; float k = (1 - exp(-d * (u.fwd.w == 1 ? 0.00036 : 0.00042) * exp(-max(w.y, 0.0) * 0.004))) * (1 - u.horizon.w);      // clear air for the view from above
     return mix(c, sky(normalize(float3(v.x, max(v.y, 0.02), v.z)), u) * 0.92, k);
 }
 static float3 around(float3 n, constant U &u) {

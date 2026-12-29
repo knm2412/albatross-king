@@ -19,7 +19,7 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleIdentifier</key><string>local.pinhigh.lab</string>
 <key>CFBundleIconFile</key><string>PinHigh</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.3.1</string>
+<key>CFBundleShortVersionString</key><string>0.4</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.sports-games</string>
 <key>NSHighResolutionCapable</key><true/>

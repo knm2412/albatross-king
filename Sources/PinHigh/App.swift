@@ -24,11 +24,11 @@ final class TrackpadView: NSView {
     override func smartMagnify(with e: NSEvent) {}
     override func rightMouseDown(with e: NSEvent) { if app.game != nil && app.menu.isHidden { app.choose(!app.hud.choosing) } else { app.click(e.locationInWindow) } }
     override func mouseDown(with e: NSEvent) { app.click(e.locationInWindow) }
-    override func mouseMoved(with e: NSEvent) { app.menu.point(e.locationInWindow); app.hud.mouse = e.locationInWindow }
-    override func mouseDragged(with e: NSEvent) { app.menu.point(e.locationInWindow) }
+    override func mouseMoved(with e: NSEvent) { app.menu.point(e.locationInWindow); app.hud.mouse = e.locationInWindow; app.hover(e.locationInWindow) }
+    override func mouseDragged(with e: NSEvent) { app.menu.point(e.locationInWindow); app.hud.mouse = e.locationInWindow; app.hover(e.locationInWindow) }
     override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)) }
     override func keyDown(with e: NSEvent) { app.key(e) }
-    override func keyUp(with e: NSEvent) { if e.keyCode == 49 { app.game?.looking = false } }
+    override func keyUp(with e: NSEvent) { if e.keyCode == 49 { app.game?.looking = false; app.game?.fast = false } }
 }
 
 /// Fills the screen without macOS full screen, which would put the game on a Space that swipes can slide away.
@@ -88,7 +88,10 @@ final class App: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWindowDeleg
         if g.phase != .aim || g.botTurn { g.skip(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.inGame(tries + 1) }; return }
         var clubs = Set<Int>(), shots = Set<String>(); let b = hud.bounds
         for y in stride(from: b.minY, to: b.maxY, by: 9) { for x in stride(from: b.minX, to: min(b.maxX, 620), by: 40) { let q = CGPoint(x: x, y: y); if !hud.choosing { choose(true); hud.update(g) }; guard let k = hud.spot(q) else { continue }; click(q); if let c = k.club { clubs.insert(c) } else if let s = k.style { shots.insert("\(g.club) \(s)") }; for c in Club.bag.indices where k.club == c { for s in Style.of(c) { g.play(s); shots.insert("\(c) \(s)"); if !hud.choosing { choose(true) }; hud.update(g) } } } }
-        choose(false); let e = { self.menu.display() }; pause(true); e(); pick(.resume); pause(true); e(); pick(.quitRound); e(); print("clicks: \(clubs.count) clubs, \(shots.count) club and shot pairs, paused and left"); exit(clubs.count == Club.bag.count ? 0 : 1)
+        choose(false); g.take(0); top(true); guard g.planning else { print("clicks: no view from above"); exit(1) }; var spots = 0, worst = 0.0; let W = b.width, H = b.height
+        for i in 1..<12 { for j in 1..<12 { let q = CGPoint(x: b.minX + W * CGFloat(i) / 12, y: b.minY + H * CGFloat(j) / 12); if hud.covers(q) { continue }; hover(q); hud.update(g); spots += 1; guard let a = g.advice, a >= 0.04, a <= 1 else { print("clicks: power \(String(describing: g.advice)) from above"); exit(1) }; if a < 1, a > 0.05, let t = g.target, let s = g.spot(t, aspect: Float(W / H), from: g.above) { worst = max(worst, hypot(Double(s.x) - Double(q.x / W), Double(s.y) - Double(q.y / H))) } } }
+        print("clicks: \(spots) spots from above, ring off the pointer by at most \(String(format: "%.4f", worst)) of the screen"); if worst > 0.01 { exit(1) }; click(CGPoint(x: b.midX, y: b.midY)); if hud.choosing || g.planning || g.want == nil { print("clicks: a click did not set the spot"); exit(1) }
+        let e = { self.menu.display() }; pause(true); e(); pick(.resume); pause(true); e(); pick(.quitRound); e(); print("clicks: \(clubs.count) clubs, \(shots.count) club and shot pairs, paused and left"); exit(clubs.count == Club.bag.count ? 0 : 1)
     }
 
     // MARK: menu
@@ -125,12 +128,19 @@ final class App: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWindowDeleg
     }
     /// Opens the bag and lets go of the pointer, or closes it again. A finger still down does not start a swing.
     func choose(_ on: Bool) {
-        guard let g = game, !paused, !over, on != hud.choosing, !on || (g.phase == .aim && !g.botTurn) else { return }; hud.choosing = on; g.tracker.cancel(); g.tracker.stroke = nil; g.tracker.clubs = 0; g.tracker.turn = 0; g.looking = false; held = true; tapAt = nil; sound.play(.click); lock(!on)
+        guard let g = game, !paused, !over, on != hud.choosing, !on || (g.phase == .aim && !g.botTurn) else { return }; hud.choosing = on; g.plan(false); g.tracker.cancel(); g.tracker.stroke = nil; g.tracker.clubs = 0; g.tracker.turn = 0; g.looking = false; held = true; tapAt = nil; sound.play(.click); lock(!on)
         if on, !quiet { let p = CGPoint(x: 160, y: 420), f = window.frame, h = NSScreen.screens.first?.frame.height ?? f.height; CGWarpMouseCursorPosition(CGPoint(x: f.minX + p.x, y: h - f.minY - p.y)); hud.mouse = p } else { hud.mouse = nil }
     }
+    /// The view from above, with the pointer on the spot where the ball will land.
+    func top(_ on: Bool) {
+        guard let g = game else { return }; if !on { choose(false); return }; choose(true); guard hud.choosing else { return }; g.plan(true); guard g.planning, let q = g.target, let p = g.spot(q, aspect: Float(hud.bounds.width / max(hud.bounds.height, 1)), from: g.above) else { return }
+        let at = CGPoint(x: CGFloat(p.x) * hud.bounds.width, y: CGFloat(p.y) * hud.bounds.height); hud.mouse = at; if !quiet { let f = window.frame, h = NSScreen.screens.first?.frame.height ?? f.height; CGWarpMouseCursorPosition(CGPoint(x: f.minX + at.x, y: h - f.minY - at.y)) }
+    }
+    /// The pointer moves the landing spot, unless it is over a panel.
+    func hover(_ p: CGPoint) { guard let g = game, g.planning, !paused, !hud.covers(p) else { return }; g.place(Double(p.x / hud.bounds.width), Double(p.y / hud.bounds.height), aspect: Double(hud.bounds.width / hud.bounds.height)) }
     private func begin(_ g: Game) { game = g; over = false; paused = false; menu.look = .menu; menu.isHidden = true; hud.choosing = false; g.tap = { [unowned self, unowned g] in if !g.botTurn { self.buzz($0) } }; scenes = [:]; shownCourse = -1; apply(); lock(NSApp.isActive); if busy == nil { busy = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Playing golf") } }
     private func leave() { hud.choosing = false; game = nil; paused = false; over = false; menu.look = .menu; menu.isHidden = false; menu.needsDisplay = true; lock(false); if let b = busy { ProcessInfo.processInfo.endActivity(b); busy = nil }; scene(course) }
-    private func pause(_ on: Bool) { guard let g = game, !over else { return }; hud.choosing = false; paused = on; g.tracker.cancel(); g.looking = false; menu.look = on ? .pause : .menu; menu.isHidden = !on; menu.needsDisplay = true; lock(!on) }
+    private func pause(_ on: Bool) { guard let g = game, !over else { return }; hud.choosing = false; paused = on; g.tracker.cancel(); g.looking = false; g.fast = false; g.plan(false); menu.look = on ? .pause : .menu; menu.isHidden = !on; menu.needsDisplay = true; lock(!on) }
     private func heard(_ m: Message) {
         switch m { case .start(let p, let s): link.stopLooking(); begin(Game(s, p, renderer: renderer, sound: sound, link: link)); case .lobby: if game != nil && over { leave(); menu.page = .near }; menu.needsDisplay = true; if scenes[course] == nil && game == nil { scene(course) }; default: game?.heard(m) }
     }
@@ -143,13 +153,13 @@ final class App: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWindowDeleg
         fingers = f.count; if hud.choosing { return }; if held { if f.isEmpty { held = false }; return }; guard let g = game, !paused, !over, !g.botTurn else { return }; if let p = pad { g.tracker.pad = p }; g.tracker.update(f, at: t); if g.tracker.stroke != nil && g.phase == .aim { hud.swings += 1; store.set(hud.swings, forKey: "swings") }
     }
     func click(_ p: CGPoint) {
-        if !menu.isHidden { menu.click(p); return }; guard let g = game else { return }; if hud.choosing { if let q = hud.spot(p) { if let c = q.club { g.take(c); if Style.of(c).count < 2 { choose(false) } } else if let s = q.style { g.play(s); choose(false) } } else { choose(false) }; return }; if g.botTurn { g.skip(); return }
+        if !menu.isHidden { menu.click(p); return }; guard let g = game else { return }; if hud.choosing { let above = g.planning; if let q = hud.spot(p) { if let c = q.club { g.take(c); if Style.of(c).count < 2, !above { choose(false) } } else if let s = q.style { g.play(s); if !above { choose(false) } } } else if hud.onMap(p) { top(!above) } else if above, hud.covers(p) {} else { hover(p); choose(false) }; return }; if g.botTurn { g.skip(); return }
         // A real press has a finger on the pad. A tap that macOS turned into a click does not, and must not change the shot.
         if g.phase == .aim { if fingers > 0 { g.cycle() } } else { g.skip() }
     }
     func key(_ e: NSEvent) {
         if !menu.isHidden, menu.key(e) { apply(); return }; if e.keyCode == 53 { if hud.choosing { choose(false); return }; if game != nil && !over { pause(!paused) }; return }; if e.charactersIgnoringModifiers == "m" { menu.prefs.sound.toggle(); apply(); menu.needsDisplay = true; return }
-        guard let g = game, !paused, !over else { return }; if g.botTurn { if [49, 36].contains(e.keyCode) { g.skip() }; return }; if !e.isARepeat, e.charactersIgnoringModifiers?.lowercased() == "c" { choose(!hud.choosing); return }; let fine = e.modifierFlags.contains(.shift) ? 0.25 : 1.0
+        guard let g = game, !paused, !over else { return }; if e.keyCode == 49, g.rushed { g.fast = true; return }; if g.botTurn { if e.keyCode == 36 { g.skip() }; return }; if !e.isARepeat, e.charactersIgnoringModifiers?.lowercased() == "v" { top(!g.planning); return }; if g.planning { switch e.keyCode { case 126: g.nudge(1); return; case 125: g.nudge(-1); return; case 49, 36: choose(false); return; default: break } }; if !e.isARepeat, e.charactersIgnoringModifiers?.lowercased() == "c" { choose(!hud.choosing); return }; let fine = e.modifierFlags.contains(.shift) ? 0.25 : 1.0
         switch e.keyCode { case 123: g.turn(by: -0.012 * fine); case 124: g.turn(by: 0.012 * fine); case 126: if !e.isARepeat { g.change(1) }; case 125: if !e.isARepeat { g.change(-1) }
         case 49, 36: if !e.isARepeat { if g.phase == .aim { if e.keyCode == 49 { g.looking = true } } else { g.skip() } }
         default: if e.isARepeat { return }; if e.charactersIgnoringModifiers == "s" { g.cycle() } else if let c = e.characters, let n = Int(c), (1...4).contains(n) { g.remark(n - 1) } }
@@ -160,7 +170,7 @@ final class App: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWindowDeleg
     func draw(in v: MTKView) {
         let now = CACurrentMediaTime(), dt = min(now - last, 0.1); last = now; frames += 1; if !menu.isHidden { menu.tick(now) }
         var f: Frame?; if let g = game {
-            if hud.choosing && g.phase != .aim { choose(false) }; if !g.botTurn { bot?.step(g, dt) }; if !paused || g.link != nil { g.step(dt) }; hud.isHidden = false; hud.update(g); f = g.stage == nil ? nil : g.frame()
+            if hud.choosing && g.phase != .aim { choose(false) }; if !g.botTurn { bot?.step(g, dt) }; if bot == nil, !g.botTurn { g.tracker.poll(ProcessInfo.processInfo.systemUptime) }; if !paused || g.link != nil { g.step(dt) }; hud.isHidden = false; hud.update(g); f = g.stage == nil ? nil : g.frame()
             if g.phase == .over && !over { over = true; paused = false; lock(false); menu.host = g.link?.role != .guest; menu.look = .end; menu.isHidden = false; menu.needsDisplay = true; let s = g.setup; if g.shared && s.mode == .stroke && s.count == Course.all[s.course].holes.count, let b = g.players.indices.filter({ g.players[$0].bot == nil }).map({ g.match.toPar($0) }).min() { menu.prefs.best[s.course] = min(menu.prefs.best[s.course] ?? 99, b); apply() } }
         } else { hud.isHidden = true; if let s = scenes[course] { if shownCourse != course { renderer.show(s); shownCourse = course; sound.outside(s.hole.theme) }; demo += dt; f = drone(s.hole, demo) } else { scene(course); if let s = renderer.stage, shownCourse >= 0 { demo += dt; f = drone(s.hole, demo) } } }
         if let f, renderer.stage != nil, let d = v.currentDrawable { renderer.renderScale = sharp.scale; renderer.draw(f, into: d.texture) { $0.present(d) } }

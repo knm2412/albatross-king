@@ -5,7 +5,7 @@ public struct Finger { public var id: Int, pos: V2
     public init(id: Int, pos: V2) { self.id = id; self.pos = pos } }
 
 /// The shape of a swing. The finger pulls back to A, B or C (left, middle, right) and pushes through to 1, 2 or 3.
-/// The push says where the ball starts. The curve comes from both: a pull and push along one straight line, like A3, flies straight that way.
+/// The push says where the ball starts, and goes by the place the finger gets to just past the line, as the panel shows it. The curve comes from both: a pull and push along one straight line, like A3, flies straight that way.
 public struct Shape: Equatable, Sendable {
     /// -1 is A or 1, 0 is B or 2, 1 is C or 3, and everything in between counts too.
     public var back = 0.0, through = 0.0
@@ -19,6 +19,10 @@ public struct Shape: Equatable, Sendable {
     public static let all: [Shape] = (0..<9).map { (n: Int) -> Shape in let r = n / 3 - 1, c = n % 3 - 1; return Shape(back: Double(r), through: Double(c)) }
     public var about: String { abs(curve) < 0.12 ? (abs(through) < 0.2 ? "Straight" : through > 0 ? "Straight right" : "Straight left") : (curve > 0 ? (curve > 0.7 ? "Slice" : "Fade") : (curve < -0.7 ? "Hook" : "Draw")) }
     /// From an angle to a place on the dial. Nobody is perfectly straight, so the first few degrees do nothing.
+    /// How far past the line the push is read, and how far to the side 1, 2 and 3 are drawn, in millimetres.
+    public static let past = 9.0, side = 21.0
+    /// From a place past the line, sideways from the start, to 1, 2 or 3. A short swing needs less.
+    static func reach(_ x: Double, _ pull: Double) -> Double { let k = lerp(0.6, 1, clamp(pull, 0, 1)), d = abs(x) / k; return (x < 0 ? -1 : 1) * clamp((d - 2.5) / 11, 0, 1) }
     static func dial(_ a: Double) -> Double { let d = abs(a) * 180 / .pi; return (a < 0 ? -1 : 1) * clamp((d - 4) / 24, 0, 1) }
 }
 public struct Stroke: Equatable { public var power: Double, curve: Double, push: Double, tempo: Double, shape = Shape() }
@@ -34,10 +38,10 @@ public final class SwingTracker {
     public var stroke: Stroke?, turn = 0.0, clubs = 0, slow = false
     /// The path of this swing, for the meter.
     public private(set) var trail: [V2] = []
-    private var id: Int?, top = V2(), deepest = 0.0, past: [(t: Double, p: V2)] = [], topAt = 0.0, pair: (V2, Double)?, blocked = false, axis = 0, moved = V2(), notch = 0.0
+    private var id: Int?, top = V2(), deepest = 0.0, past: [(t: Double, p: V2)] = [], topAt = 0.0, pair: (V2, Double)?, blocked = false, axis = 0, moved = V2(), notch = 0.0, crossed: Double?, best = 0.0
     public init() {}
 
-    public func cancel() { phase = .ready; pull = 0; shape = Shape(); deepest = 0; id = nil; finger = nil; past = []; trail = [] }
+    public func cancel() { phase = .ready; pull = 0; shape = Shape(); deepest = 0; id = nil; finger = nil; past = []; trail = []; crossed = nil; best = 0 }
     /// Call for every trackpad event, with every finger now touching.
     public func update(_ f: [Finger], at now: Double) {
         if f.count >= 2 {       // aiming. Nothing swings until every finger is off again.
@@ -69,27 +73,35 @@ public final class SwingTracker {
                 // A slow creep forward is changing your mind, not a hit: the power goes down with it.
                 let quick = (deepest - back) / max(now - topAt, 0.001) > (putting ? 35 : 70)
                 if !quick && now - topAt < 0.08 { return }
-                if quick { phase = .through; shape.through = Shape.dial(angle(one.pos)); if back <= 1 { hit(now) } } else { deepest = back; top = one.pos; topAt = now; pull = clamp(deepest / Self.full, 0, 1); if deepest < 1.5 { let p = one.pos; cancel(); id = one.id; start = p; finger = p; trail = [p] } }
+                if quick { phase = .through; crossed = nil; best = 0; push(back, one.pos, now) } else { deepest = back; top = one.pos; topAt = now; pull = clamp(deepest / Self.full, 0, 1); if deepest < 1.5 { let p = one.pos; cancel(); id = one.id; start = p; finger = p; trail = [p] } }
             }
         case .through:
-            shape = Shape(back: behind, through: Shape.dial(angle(one.pos)))
-            if speed(now) < 12 && now - (past.first?.t ?? now) > 0.045 { phase = .back; deepest = max(back, 0); top = one.pos; return }      // stopped half way
-            if back <= 1 { hit(now) }
+            if crossed == nil, speed(now) < 12 && now - (past.first?.t ?? now) > 0.045 { phase = .back; deepest = max(back, 0); top = one.pos; return }      // stopped half way
+            push(back, one.pos, now)
         }
     }
+    /// On the way through. The ball goes a moment after the line, once it is clear whether the finger went to 1, 2 or 3.
+    private func push(_ back: Double, _ p: V2, _ now: Double) {
+        shape = Shape(back: behind, through: across(p)); best = max(best, speed(now)); guard back <= 1 else { return }
+        if crossed == nil { crossed = now }; if putting || back <= -Shape.past || speed(now) < 60 || now - crossed! > 0.1 { hit(now) }
+    }
+    /// A finger that stops dead past the line sends no more news, so the game asks now and then.
+    public func poll(_ now: Double) { if phase == .through, let c = crossed, now - c > 0.12 { hit(now) } }
+    /// Where the finger is, or is heading, just past the line.
+    private func across(_ p: V2) -> Double { let y = start.y + Shape.past, d = p - top, x = p.y >= y || d.y < 2 ? p.x : top.x + d.x / d.y * (y - top.y); return Shape.reach(x - start.x, deepest / Self.full) }
     private func speed(_ now: Double) -> Double { guard let a = past.first, let b = past.last, b.t > a.t else { return 0 }; return (b.p.y - a.p.y) / (b.t - a.t) }
     private func angle(_ p: V2) -> Double { let d = p - top; return d.y > 1 ? atan2(d.x, d.y) : 0 }
     /// Which way it was pulled: left is A.
     private var behind: Double { let d = top - start; return deepest > 4 ? Shape.dial(atan2(d.x, max(-d.y, 0.1))) : 0 }
     /// Lifting off early still hits, as long as most of the way was done: a flick.
-    private func lift(_ now: Double) { if let p = finger, deepest > 0, (p.y - top.y) / deepest > 0.45 { hit(now) } }
+    private func lift(_ now: Double) { if let p = finger, deepest > 0, crossed != nil || (p.y - top.y) / deepest > 0.45 { hit(now) } }
     private func hit(_ now: Double) {
         guard stroke == nil, id != nil, let p = finger else { return }
-        let a = angle(p) * 180 / .pi, v = speed(now), power = clamp(deepest / Self.full, 0.02, 1), need = 130 + 190 * power
+        let a = angle(p) * 180 / .pi, v = max(speed(now), best), power = clamp(deepest / Self.full, 0.02, 1), need = 130 + 190 * power
         let dead = 3.0, bent = a > 0 ? max(a - dead, 0) : min(a + dead, 0), tempo = putting ? 1 : clamp(v / need, 0.55, 1)
         slow = tempo < 0.9
-        let s = putting ? Shape() : Shape(back: behind, through: Shape.dial(angle(p))); shape = s
+        let s = putting ? Shape() : Shape(back: behind, through: across(p)); shape = s
         stroke = Stroke(power: power * tempo, curve: s.curve, push: putting ? clamp(bent, -30, 30) * .pi / 180 * 0.14 : s.push, tempo: tempo, shape: s)
-        blocked = true; phase = .ready; id = nil; past = []
+        blocked = true; phase = .ready; id = nil; past = []; crossed = nil; best = 0
     }
 }

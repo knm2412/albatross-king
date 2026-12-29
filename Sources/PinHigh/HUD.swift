@@ -38,7 +38,7 @@ final class HUD: NSView {
         plaque.isHidden = g.phase == .board || g.phase == .over; map.isHidden = !play && g.phase != .intro; club.isHidden = !aim; pad.isHidden = g.phase != .aim && !(g.phase == .fly && g.clock - g.since < 1.8 && !g.ball.inCup)
         if !plaque.isHidden { holePlaque(g, m, h, H) }; if !map.isHidden { holeMap(g, h, W, H) }; if aim { clubCard(g, h) }; if !pad.isHidden { swingPad(g, W) }; bagList(g, H)
         shout(g, W, H); nameTags(g); scorecard(g, m, W, H)
-        let hint = g.botTurn ? "\(g.players[g.cur].name) is playing. Tap to speed up" : choosing ? "Click a club or a shot" : !showTips || swings > 2 || g.phase != .aim ? (g.phase == .intro && g.clock - g.since > 0.8 ? "Tap to skip" : g.phase == .watch ? "Waiting for the others" : g.phase == .board ? (g.link?.role == .guest ? "The host moves on" : "Tap to go on") : "") : g.putting ? "Pull back, push through. The arrows run downhill." : swings == 0 ? "One finger: pull back to A, B or C, push through to 1, 2 or 3" : swings == 1 ? "Two fingers: slide to aim, up and down for clubs" : "Click for a different shot. C opens the bag"
+        let hint = g.botTurn ? "\(g.players[g.cur].name) is playing. Hold Space to speed up" : g.planning ? "\(Int((g.wantPower * 100).rounded()))% power, \(g.putting ? feet(g.want ?? 0) : "\(Int(((g.want ?? 0) / yard).rounded())) yards") before wind.  Move to aim, click to set" : choosing ? "Click a club or a shot" : !showTips || swings > 2 || g.phase != .aim ? (g.phase == .intro && g.clock - g.since > 0.8 ? "Tap to skip" : g.phase == .fly && swings < 8 && !g.fast ? "Hold Space to speed up" : g.phase == .watch ? "Waiting for the others" : g.phase == .board ? (g.link?.role == .guest ? "The host moves on" : "Tap to go on") : "") : g.putting ? "Pull back, push through. The arrows run downhill." : swings == 0 ? "One finger: pull back to A, B or C, push through to 1, 2 or 3" : swings == 1 ? "Two fingers: slide to aim, up and down for clubs" : "Click for a different shot. C opens the bag"
         tip.isHidden = hint.isEmpty; if !hint.isEmpty { let w = CGFloat(hint.count) * 8.6 + 48; tip.show(hint, CGRect(x: (W - w) / 2, y: 26, width: w, height: 38)) { r in plate(r, 19); text(hint, CGPoint(x: r.midX, y: r.midY - 10), 16, .semibold, align: 0.5) } }
     }
     private func match(_ g: Game) -> Match { g.match }
@@ -68,11 +68,11 @@ final class HUD: NSView {
     }
     private func holeMap(_ g: Game, _ h: Hole, _ W: CGFloat, _ H: CGFloat) {
         let k = "\(g.match.setup.course) \(g.match.hole) \(h.spec.name)"; if k != mapKey { mapKey = k; paintMap(h) }; guard let pic = mapPicture else { return }
-        let tall = min(H * 0.40, 330), s = min(tall / CGFloat(mapBox.h), 190 / CGFloat(mapBox.w)), w = CGFloat(mapBox.w) * s, t = CGFloat(mapBox.h) * s, wide = max(w + 16, 150), box = CGRect(x: W - 24 - wide, y: H - 24 - t - 16 - 62, width: wide, height: t + 16 + 62)
+        let tall = min(H * 0.40, 330), s = min(tall / CGFloat(mapBox.h), 190 / CGFloat(mapBox.w)), w = CGFloat(mapBox.w) * s, t = CGFloat(mapBox.h) * s, wide = max(w + 16, 150), box = CGRect(x: W - 24 - wide, y: H - 24 - t - 16 - 62 - 34, width: wide, height: t + 16 + 62 + 34)
         let q = g.ball.p, ring = g.landing, others = g.others, wind = g.wind, turn = CGFloat(atan2(wind.x, -wind.z) - (g.phase == .aim ? g.heading : 0)), mph = Int((wind.len * 2.237).rounded())
-        let key = k + "\(Int(q.x)) \(Int(q.z)) \(others.map { "\(Int($0.at.x)) \(Int($0.at.z))" }) \(ring.map { "\(Int($0.x)) \(Int($0.z))" } ?? "") \(Int(turn * 40))"; let mb = mapBox, me = tints[g.players[g.cur].color], list = others.map { ($0.at, tints[g.players[$0.i].color]) }
-        map.show(key, box) { r in
-            plate(r); let a = CGRect(x: (r.width - w) / 2, y: 8, width: w, height: t); func at(_ x: Double, _ z: Double) -> CGPoint { CGPoint(x: a.minX + CGFloat((x - mb.x) / mb.w) * w, y: a.maxY - CGFloat((z - mb.z) / mb.h) * t) }
+        let key = k + "\(Int(q.x)) \(Int(q.z)) \(others.map { "\(Int($0.at.x)) \(Int($0.at.z))" }) \(ring.map { "\(Int($0.x)) \(Int($0.z))" } ?? "") \(Int(turn * 40))"; let top = g.planning, hot = choosing && mouse.map { box.contains($0) } == true, mb = mapBox, me = tints[g.players[g.cur].color], list = others.map { ($0.at, tints[g.players[$0.i].color]) }
+        map.show(key + "\(top) \(hot)", box) { r in
+            plate(r); let b0 = CGRect(x: 8, y: 7, width: r.width - 16, height: 28); plate(b0, 8, top ? gold : hot ? NSColor(white: 1, alpha: 0.34) : NSColor(white: 1, alpha: 0.16)); text("Top view", CGPoint(x: b0.minX + 10, y: b0.minY + 6), 13, .bold, top ? .black : .white); text("V", CGPoint(x: b0.maxX - 10, y: b0.minY + 6), 13, .heavy, top ? .black : gold, align: 1); let a = CGRect(x: (r.width - w) / 2, y: 42, width: w, height: t); func at(_ x: Double, _ z: Double) -> CGPoint { CGPoint(x: a.minX + CGFloat((x - mb.x) / mb.w) * w, y: a.maxY - CGFloat((z - mb.z) / mb.h) * t) }
             NSGraphicsContext.saveGraphicsState(); NSBezierPath(roundedRect: a, xRadius: 7, yRadius: 7).addClip(); let c = NSGraphicsContext.current!.cgContext; c.interpolationQuality = .high; c.draw(pic, in: a)
             let p = at(q.x, q.z); if let l = ring { let e = at(l.x, l.z), b = NSBezierPath(); b.move(to: p); b.line(to: e); b.lineWidth = 1.5; b.setLineDash([4, 3], count: 2, phase: 0); NSColor.white.setStroke(); b.stroke(); let o = NSBezierPath(ovalIn: CGRect(x: e.x - 5, y: e.y - 5, width: 10, height: 10)); o.lineWidth = 2; ink(me).setStroke(); o.stroke() }
             let f = at(h.pin.x, h.pin.z); NSColor.white.setStroke(); let b = NSBezierPath(); b.move(to: f); b.line(to: CGPoint(x: f.x, y: f.y + 13)); b.lineWidth = 1.5; b.stroke(); NSColor(srgbRed: 0.93, green: 0.15, blue: 0.12, alpha: 1).setFill(); let v = NSBezierPath(); v.move(to: CGPoint(x: f.x, y: f.y + 13)); v.line(to: CGPoint(x: f.x + 9, y: f.y + 9.5)); v.line(to: CGPoint(x: f.x, y: f.y + 6)); v.fill()
@@ -106,13 +106,16 @@ final class HUD: NSView {
                 if let q { text(q.name, CGPoint(x: r.minX + 12, y: r.midY + 1), 16, .bold, k); text(q.about, CGPoint(x: r.minX + 12, y: r.midY - 17), 12, .medium, on ? .black : NSColor(white: 1, alpha: 0.8)) } }
         }
     }
+    /// Over the map, or over any panel.
+    func onMap(_ p: CGPoint) -> Bool { !map.isHidden && map.frame.contains(p) }
+    func covers(_ p: CGPoint) -> Bool { [plaque, map, club, clubs, pad].contains { !$0.isHidden && $0.frame.contains(p) } }
     /// What the pointer is on in the open bag. In window points.
     func spot(_ p: CGPoint) -> (club: Int?, style: Style?)? { spots.last { $0.r.contains(p) }.map { ($0.club, $0.style) } }
     private var grow: CGFloat = 0, grew = 0.0
     /// Small in the corner while you aim, big beside the ball from the moment the swing starts until the shot is away.
     /// The trackpad itself: where the finger is, how far back it has come and how much power that gives.
     private func swingPad(_ g: Game, _ W: CGFloat) {
-        let t = g.tracker, s: CGFloat = 1.9, w = CGFloat(t.pad.x) * s, h = CGFloat(t.pad.y) * s, f = t.finger, begin = t.finger == nil ? V2(t.pad.x / 2, t.pad.y * 0.72) : t.start, pull = t.pull, tick = g.advice, c = tints[g.players[g.cur].color], after = g.phase != .aim, power = after ? g.power : pull, putt = g.putting, idle = !after && t.phase == .ready, shape = after ? g.shape : t.shape, live = !idle && !putt, strip: CGFloat = putt ? 0 : 78
+        let t = g.tracker, s: CGFloat = 1.9, w = CGFloat(t.pad.x) * s, h = CGFloat(t.pad.y) * s, f = t.finger, begin = t.finger == nil ? V2(t.pad.x / 2, t.pad.y * 0.72) : t.start, pull = t.pull, tick = g.phase == .aim ? g.advice : g.swung?.want, c = tints[g.players[g.cur].color], after = g.phase != .aim, power = after ? g.power : pull, putt = g.putting, idle = !after && t.phase == .ready, shape = after ? g.shape : t.shape, live = !idle && !putt, strip: CGFloat = putt ? 0 : 78
         let hit = after && !putt, want: CGFloat = after ? (g.clock - g.since < 1.5 ? 1 : 0) : t.phase == .ready ? 0 : 1, dt = CGFloat(min(max(g.clock - grew, 0), 0.1)); grew = g.clock; grow += (want - grow) * (1 - exp(-dt * 16)); if abs(want - grow) < 0.01 { grow = want }
         let z = 1 + 0.75 * grow, top: CGFloat = hit ? 34 : 0
         let key = "\(f.map { "\(Int($0.x * 4)) \(Int($0.y * 4))" } ?? "-") \(Int(begin.y * 4)) \(Int(power * 100)) \(Int((tick ?? -1) * 100)) \(after) \(t.trail.count) \(c) \(putt) \(live) \(shape.name) \(t.phase) \(Int(z * 200))", trail = t.trail
@@ -124,7 +127,7 @@ final class HUD: NSView {
             func at(_ p: V2) -> CGPoint { CGPoint(x: a.minX + CGFloat(p.x) * s, y: CGFloat(p.y) * s) }
             NSGraphicsContext.saveGraphicsState(); NSBezierPath(roundedRect: a, xRadius: 14, yRadius: 14).addClip(); let y0 = CGFloat(begin.y) * s, full = CGFloat(SwingTracker.full) * s
             for k in 0...4 { let y = y0 - full * CGFloat(k) / 4; NSColor(white: 1, alpha: k == 0 ? 0.65 : 0.20).setFill(); CGRect(x: a.minX, y: y - (k == 0 ? 1 : 0.5), width: w, height: k == 0 ? 2 : 1).fill(); if k > 0 { text("\(k * 25)", CGPoint(x: a.minX + 8, y: y + 1), 10, .semibold, NSColor(white: 1, alpha: 0.5)) } }
-            if let q = tick, !after { let y = y0 - full * CGFloat(q); gold.setFill(); CGRect(x: a.minX, y: y - 1.5, width: w, height: 3).fill() }
+            if let q = tick { let y = y0 - full * CGFloat(q); gold.setFill(); CGRect(x: a.minX, y: y - 1.5, width: w, height: 3).fill() }
             if !putt {      // pull back to A, B or C, push through to 1, 2 or 3
                 for k in 0..<3 { let q = Double(k - 1), on = live && shape.row == k, p = CGPoint(x: a.minX + CGFloat(begin.x + q * 21) * s, y: y0 - (k == 1 ? 34 : 29) * s); wedge(p, "ABC".map(String.init)[k], NSColor(srgbRed: 0.24, green: 0.60, blue: 1, alpha: 1), on, up: false, lean: CGFloat(q)) }
                 for k in 0..<3 { let q = Double(k - 1), on = live && (after || t.phase == .through) && shape.column == k, p = CGPoint(x: a.minX + CGFloat(begin.x + q * 21) * s, y: y0 + (k == 1 ? 13 : 9) * s); wedge(p, "\(k + 1)", NSColor(srgbRed: 1, green: 0.30, blue: 0.24, alpha: 1), on, up: true, lean: CGFloat(q)) }
@@ -164,7 +167,7 @@ final class HUD: NSView {
         }
     }
 }
-extension Game { var landing: V3? { phase == .aim ? (putting ? hole?.pin : ringSpot) : nil } }
+extension Game { var landing: V3? { phase == .aim ? (putting ? (want != nil ? target.map { V3(Double($0.x), Double($0.y), Double($0.z)) } : hole?.pin) : ringSpot) : nil } }
 
 /// A pointer on the swing dial, with its letter or number.
 func wedge(_ p: CGPoint, _ s: String, _ c: NSColor, _ on: Bool, up: Bool, lean: CGFloat, size: CGFloat = 13) {

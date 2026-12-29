@@ -10,6 +10,7 @@ Arcade golf for the MacBook trackpad. Pull one finger back, push it through, and
 |---|---|
 | ![On the tee](docs/shot.jpg) | ![Picking a club](docs/clubs.jpg) |
 | ![Reading a putt](docs/cup.jpg) | ![A lake hole](docs/lake.jpg) |
+| ![Choosing where to land from above](docs/top.jpg) | |
 
 This is an early version.
 
@@ -32,12 +33,14 @@ open "build/Albatross King.app"
 | Back to A, B or C, through to 1, 2 or 3 | Nine shots, from A1 (slice) through B2 (straight) to C3 (hook) |
 | Two fingers side to side | Aim |
 | Two fingers up or down | Change club |
+| Push through to 1, 2 or 3 | The ball goes by where your finger ends up just past the line |
 | Two-finger click | Open the bag, then click a club or a shot |
 | Click | Next shot type |
 
 | On the keyboard | |
 |---|---|
-| Hold Space | Look ahead |
+| Hold Space | Look ahead while aiming, speed up any shot in the air |
+| V | Top view: move the pointer to where the ball should land, click to set it. The gold line shows the power, up to 100 |
 | Arrow keys | Aim and change club. Shift aims finely |
 | C | Open the bag |
 | S | Next shot type |
