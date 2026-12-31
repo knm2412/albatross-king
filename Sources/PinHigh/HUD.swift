@@ -51,7 +51,7 @@ final class HUD: NSView {
         guard g.planning else { knobs = []; return }
         let w = max(420, min(620, W - 640)), x = max(298, (W - w) / 2), box = CGRect(x: x, y: 74, width: w, height: g.putting ? 78 : 116), bar = CGRect(x: 214, y: 8, width: w - 214 - 172, height: 62)
         let rs = [CGRect(x: 10, y: 10, width: 134, height: 58), CGRect(x: 154, y: 10, width: 48, height: 58), CGRect(x: w - 160, y: 10, width: 48, height: 58), bar, CGRect(x: w - 102, y: 10, width: 92, height: 58)] + (g.putting ? [] : [CGRect(x: 10, y: 76, width: w - 20, height: 30)]); knobs = rs.enumerated().map { ($1.offsetBy(dx: x, dy: 74), $0) }
-        let over = mouse.flatMap { m in knobs.first { $0.r.contains(m) }?.k } ?? -1, p = g.wantPower, near = g.closeUp, far = g.putting ? feet(g.want ?? 0) : "\(Int(((g.want ?? 0) / yard).rounded())) yd"
+        let over = mouse.flatMap { m in knobs.first { $0.r.contains(m) }?.k } ?? -1, p = g.wantPower, near = g.closeUp, far = g.putting ? feet(g.want ?? 0) : String(format: "%.1f yd", (g.want ?? 0) / yard)
         dial.show("\(g.putting) \(g.showFull) \(Int(p * 200)) \(near) \(over) \(far)", box) { r in
             plate(r, 14, night.withAlphaComponent(0.9)); func key(_ i: Int, _ s: String, _ size: CGFloat, _ on: Bool) { plate(rs[i], 9, on ? gold : NSColor(white: 1, alpha: over == i ? 0.34 : 0.16)); text(s, CGPoint(x: rs[i].midX, y: rs[i].midY - size * 0.62), size, .bold, on ? .black : .white, align: 0.5) }
             key(0, near ? "Zoom out  Z" : "Close up  Z", 16, near); key(1, "−", 28, false); key(2, "+", 28, false); key(4, "Done", 18, true); if rs.count > 5 { key(5, g.showFull ? "Hide the 100% line  H" : "Show the 100% line  H", 15, false) }
@@ -61,14 +61,14 @@ final class HUD: NSView {
     func knob(_ p: CGPoint) -> Knob? { guard !dial.isHidden, let q = knobs.first(where: { $0.r.contains(p) }) else { return nil }; return [.close, .less, .more, .power(Double((p.x - q.r.minX) / q.r.width)), .done, .full][q.k] }
 
     private func holePlaque(_ g: Game, _ m: Match, _ h: Hole, _ H: CGFloat) {
-        let rows = m.players.indices.map { i -> (String, F3, String, String, Bool, Bool) in let t = m.turns[i]; let score = m.setup.mode == .speed && !t.done ? Match.time(m.points(i) + Int(t.clock) + t.strokes * 10) : m.total(i)
+        let rows = m.players.indices.map { i -> (String, F3, String, String, Bool, Bool) in let t = m.turns[i]; let score = m.setup.mode == .speed && !t.done ? Match.time(m.points(i) + Int(t.clock) + t.strokes * 10) : m.tally(i) ?? m.total(i)
             return (m.players[i].name, tints[m.players[i].color], score, m.players[i].gone ? "left" : m.out(i, before: m.hole) ? "" : t.done ? (m.setup.mode.landing ? m.result(i, m.hole) : "in \(m.card[i][m.hole] ?? 0)") : "Shot \(max(g.shot(i), 1))", i == g.cur && g.shared, m.players[i].gone) }
-        let c = Course.all[m.setup.holes[m.hole].course], small = "\(c.name)", key = "\(m.hole) \(rows)", w: CGFloat = 262, h0 = 92 + CGFloat(rows.count) * 32 + 6
+        let c = Course.all[m.setup.holes[m.hole].course], small = "\(c.name)", won = m.tally(0) != nil, stake = m.stake(m.hole), key = "\(m.hole) \(won) \(rows)", w: CGFloat = 262, h0 = 92 + CGFloat(rows.count) * 32 + 6
         plaque.show(key, CGRect(x: 24, y: H - 24 - h0, width: w, height: h0)) { r in
             plate(r); text("\(m.hole + 1)", CGPoint(x: 18, y: r.maxY - 78), 56, .black, gold, face: .wide); let x: CGFloat = m.hole > 8 ? 112 : 78
-            text("Par \(h.spec.par)", CGPoint(x: x, y: r.maxY - 40), 20, .bold); text("\(h.yards) yd", CGPoint(x: r.maxX - 16, y: r.maxY - 39), 18, .semibold, NSColor(white: 1, alpha: 0.85), align: 1); text(h.spec.name, CGPoint(x: x, y: r.maxY - 60), 14, .semibold, most: 170); text(small, CGPoint(x: x, y: r.maxY - 77), 12, .medium, NSColor(white: 1, alpha: 0.7))
+            text("Par \(h.spec.par)", CGPoint(x: x, y: r.maxY - 40), 20, .bold); text("\(h.yards) yd", CGPoint(x: r.maxX - 16, y: r.maxY - 39), 18, .semibold, NSColor(white: 1, alpha: 0.85), align: 1); text(stake > 1 ? "Worth \(stake) \(m.setup.mode == .skins ? "skins" : "holes")" : h.spec.name, CGPoint(x: x, y: r.maxY - 60), 14, stake > 1 ? .heavy : .semibold, stake > 1 ? gold : .white, most: 170); text(small, CGPoint(x: x, y: r.maxY - 77), 12, .medium, NSColor(white: 1, alpha: 0.7))
             for (n, q) in rows.enumerated() { let y = r.maxY - 92 - CGFloat(n + 1) * 32, a: CGFloat = q.5 ? 0.4 : 1; if q.4 && rows.count > 1 { plate(CGRect(x: 8, y: y + 1, width: r.width - 16, height: 30), 8, ink(q.1, 0.26)) }
-                dot(CGPoint(x: 26, y: y + 16), 6, ink(q.1, a)); text(q.0, CGPoint(x: 42, y: y + 6), 16, .semibold, NSColor(white: 1, alpha: a), most: 108); text(q.3, CGPoint(x: 206, y: y + 7), 14, .medium, NSColor(white: 1, alpha: 0.75 * a), align: 1); text(q.2, CGPoint(x: r.maxX - 18, y: y + 5), 18, .heavy, NSColor(white: 1, alpha: a), align: 1) }
+                dot(CGPoint(x: 26, y: y + 16), 6, ink(q.1, a)); text(q.0, CGPoint(x: 42, y: y + 6), 16, .semibold, NSColor(white: 1, alpha: a), most: won ? 82 : 108); text(q.3, CGPoint(x: won ? 180 : 206, y: y + 7), won ? 13 : 14, .medium, NSColor(white: 1, alpha: 0.75 * a), align: 1); text(q.2, CGPoint(x: r.maxX - 16, y: y + (won ? 7 : 5)), won ? 15 : 18, .heavy, won ? gold.withAlphaComponent(a) : NSColor(white: 1, alpha: a), align: 1) }
         }
     }
     /// The hole from above, painted once from its real edges.

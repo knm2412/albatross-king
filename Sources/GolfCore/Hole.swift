@@ -8,11 +8,11 @@ public enum Surface: Int, Codable {
         switch self { case .rough: return 0.89; case .deep: return 0.72; case .sand: return c.carry < 95 ? 0.86 : 0.58; case .waste: return 0.85; default: return 1 }
     }
     var spinShare: Double { switch self { case .rough: return 0.6; case .deep: return 0.4; case .sand, .waste: return 0.7; default: return 1 } }
-    var bounce: Double { switch self { case .green: return 0.34; case .fringe: return 0.33; case .fairway, .tee: return 0.36; case .rough: return 0.22; case .deep: return 0.14; case .waste: return 0.26; default: return 0.04 } }
+    var bounce: Double { switch self { case .green: return 0.28; case .fringe: return 0.28; case .fairway, .tee: return 0.31; case .rough: return 0.22; case .deep: return 0.14; case .waste: return 0.26; default: return 0.04 } }
     var grip: Double { switch self { case .green, .fringe: return 0.26; case .fairway, .tee: return 0.34; case .rough: return 0.46; case .deep: return 0.6; case .waste: return 0.45; default: return 0.8 } }
-    var bite: Double { switch self { case .green: return 0.32; case .fringe: return 0.30; case .fairway, .tee: return 0.30; default: return 0.03 } }
+    var bite: Double { switch self { case .green: return 0.62; case .fringe: return 0.58; case .fairway, .tee: return 0.58; default: return 0.03 } }
     /// Metres per second lost each second while rolling.
-    var drag: Double { switch self { case .green: return Surface.greenDrag; case .fringe: return 1.3; case .fairway, .tee: return 2.9; case .rough: return 5; case .deep: return 8.5; case .waste: return 4; default: return 13 } }
+    var drag: Double { switch self { case .green: return Surface.greenDrag; case .fringe: return 1.5; case .fairway, .tee: return 3.6; case .rough: return 5; case .deep: return 8.5; case .waste: return 4; default: return 13 } }
     public static let greenDrag = 0.62
 }
 
@@ -210,7 +210,7 @@ public final class Hole {
         for z in stride(from: z0 + 3, to: z0 + Double(nz) - 3, by: gap) { for x in stride(from: x0 + 3, to: x0 + Double(nx) - 3, by: gap) {
             let px = x + r.next(-0.42, 0.42) * gap, pz = z + r.next(-0.42, 0.42) * gap, a = r.next(), b = r.next(), size = r.next(0.72, 1.25), turn = r.next(0, 2 * .pi), tint = r.next(), e = edges(px, pz), h = height(px, pz); if real && near(V2(px, pz)).d < 15 { continue }
             guard e.fair > 5, e.green > 10, e.bunker > 2.5, e.tee > 5, h > water + 0.4, (real || e.off > min(spec.half, 11) + (pz > -70 ? 0 : 3)) else { continue }
-            if real, let q = spec.site { let k = min(max(Int(pz - z0), 0), nz - 1) * nx + min(max(Int(px - x0), 0), nx - 1), deep = Double(fields[6].v[k]), lone = noise(px / 30, pz / 30, salt + 40), thick = mapped ? (deep < 0 ? 0.62 : 0.10 * q.trees * (lone > 0 ? 1.6 : 0.5)) : q.trees * clamp(0.30 + lone * 0.9, 0.03, 0.8); var kind = -1
+            if real, let q = spec.site { let k = min(max(Int(pz - z0), 0), nz - 1) * nx + min(max(Int(px - x0), 0), nx - 1), deep = Double(fields[6].v[k]), lone = noise(px / 30, pz / 30, salt + 40), thick = mapped ? (deep < 0 ? 0.74 : 0.18 * q.trees * (lone > 0 ? 1.6 : 0.6)) : q.trees * clamp(0.42 + lone * 0.9, 0.08, 0.86); var kind = -1
                 switch theme {
                 case .park: if a < thick { kind = noise(px / 50, pz / 50, salt + 41) + (b - 0.5) * 0.5 > 0 ? 0 : 1 } else if a > 0.97 { kind = 4 }
                 case .links: if a < thick * 0.6 { kind = b < 0.35 ? 0 : 1 } else if e.fair > 9 && lone > 0.12 && b < 0.62 { kind = 4 }
@@ -241,7 +241,7 @@ public final class Hole {
         func fly(_ c: Int, _ a: Double, _ s: Shape) -> (path: [V3], end: V3, hits: Bool, ok: Bool) {
             var f = Flight(at: tee), P: [V3] = [], n = 0, hits = false; f.hit(Shot(club: c, heading: a + s.push, curve: s.curve), on: .tee)
             while f.state.moving && n < 4000 { f.step(self); n += 1; if n % 6 == 0 { P.append(f.p) }; for e in f.events where e == .leaves || e == .wood { hits = true } }; return (P, f.p, hits, f.state != .water && f.state != .out) }
-        for other in [want, Shape(back: -want.back, through: -want.through)] { for c in 0..<3 {
+        for other in [want, Shape(back: -want.back, through: -want.through)] { for c in 0..<5 { for reach in [30.0, 48] {
             trees = []; sort(); var a = 0.0, t = V3(); let first = fly(c, 0, other), d = flat(tee, first.end); guard first.path.count > 20, d < length - 32 else { continue }
             t = point(at: d); a = heading(from: tee, to: t); for _ in 0..<2 { let e = fly(c, a, other).end; a += heading(from: tee, to: t) - heading(from: tee, to: e) }
             let curve = fly(c, a, other), e = curve.end, far = flat(tee, e); guard curve.ok, edges(e.x, e.z).fair < 3, surface(e.x, e.z) != .sand, far > 90 else { continue }
@@ -250,7 +250,7 @@ public final class Hole {
             func ground(_ along: Double, _ side: Double) -> V3 { let q = V2(tee.x, tee.z) + u * along + r * side; return on(q.x, q.y) }
             let over = (straight.min { abs(spot($0).along - top.along) < abs(spot($1).along - top.along) }?.y ?? 20) - ground(top.along, 0).y, size = clamp((over + 4) / 13.4, 1.6, 3.0), inner = wide - 9.5 - 2.3 * size; guard inner > 3 else { continue }
             var r0 = RNG(salt &+ 501), new: [Tree] = []; func grow(_ along: Double, _ side: Double, _ k: Double) { let p = ground(along, side), g = edges(p.x, p.z); guard inside(p.x, p.z), p.y > water + 0.4, g.green > 8, g.bunker > 1.5, g.tee > 8 else { return }; new.append(Tree(x: p.x, y: p.y - 0.1, z: p.z, size: k, kind: 0, turn: r0.next(0, 2 * .pi), tint: r0.next())) }
-            for row in 0..<3 { for side in stride(from: inner - Double(row % 2) * 2.5, through: -30, by: -size * 2.9) { grow(top.along - 6 + Double(row) * 6 + r0.next(-1, 1), side * open, size * r0.next(0.94, 1.08)) } }
+            for row in 0..<3 { for side in stride(from: inner - Double(row % 2) * 2.5, through: -reach, by: -size * 2.9) { grow(top.along - 6 + Double(row) * 6 + r0.next(-1, 1), side * open, size * r0.next(0.94, 1.08)) } }
             // Whoever goes straight past the open side ends up in here.
             for along in stride(from: far * 0.84, through: far * 1.10, by: 7) { for side in stride(from: 25.0, through: 50, by: 7) { grow(along + r0.next(-2, 2), (side + r0.next(-2, 2)) * open, r0.next(1.0, 1.4)) } }
             let whole = curve.path; func clear(_ t: Tree, _ room: Double) -> Bool { !whole.contains { p in p.y - t.y < t.tall + 2 && hypot(p.x - t.x, p.z - t.z) < 2.6 * t.size + room } }
@@ -258,7 +258,7 @@ public final class Hole {
             let safe = [-0.045, -0.02, 0, 0.02, 0.045].allSatisfy { let f = fly(c, a + $0, other); return !f.hits && f.ok }, aim = heading(from: tee, to: e)
             let easy = (-18...18).contains { k in let f = fly(c, aim + Double(k) * 0.011, Shape()); return !f.hits && f.ok && edges(f.end.x, f.end.z).fair < 1 && flat(tee, f.end) > far * 0.8 }
             if safe && !easy { gate = Gate(shape: other, club: c, heading: a, target: e); return }
-        } }
+        } } }
         trees = before; sort()
     }
     func treesNear(_ x: Double, _ z: Double) -> [Int] { buckets[Int((z - z0) / 8) * 1000 + Int((x - x0) / 8)] ?? [] }

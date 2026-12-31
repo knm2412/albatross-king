@@ -3,7 +3,7 @@ import Foundation
 public enum Mode: Int, Codable, CaseIterable { case stroke, skins, closest, match, points, knockout, speed, bag, storm, drive, bullseye
     public static let shown: [Mode] = [.stroke, .match, .skins, .points, .knockout, .speed, .bag, .storm, .closest, .drive, .bullseye]
     public var name: String { ["Stroke Play", "Skins", "Closest to the Pin", "Match Play", "Points Rush", "Knockout", "Speed Golf", "Short Bag", "Storm", "Long Drive", "Bullseye"][rawValue] }
-    public var about: String { ["Fewest shots wins.", "Win a hole outright to take its skin. Ties carry over.", "Par 3s, one shot each. Nearest takes the hole.", "Win the most holes. How many shots you lose by doesn't matter.", "Birdie 4, eagle 8, par 2, bogey 1. Go for it.", "Worst score on a hole is out. Last one standing wins.", "Your clock runs while you aim. Every shot costs 10 seconds.", "Four clubs and a putter, different on every hole.", "Wild wind on every hole. Fewest shots wins.", "One big drive each. It only counts on the short grass.", "Three balls at the rings round the pin. 100, 50, 25, 10."][rawValue] }
+    public var about: String { ["Fewest shots wins.", "Win a hole outright to take its skin. Ties carry over.", "Par 3s, one shot each. Nearest takes the hole.", "Win the most holes. A tied hole carries over, so the next one is worth more.", "Birdie 4, eagle 8, par 2, bogey 1. Go for it.", "Worst score on a hole is out. Last one standing wins.", "Your clock runs while you aim. Every shot costs 10 seconds.", "Four clubs and a putter, different on every hole.", "Wild wind on every hole. Fewest shots wins.", "One big drive each. It only counts on the short grass.", "Three balls at the rings round the pin. 100, 50, 25, 10."][rawValue] }
     /// Played on par 3s only, or on long holes only.
     var short: Bool { self == .closest || self == .bullseye }
     /// The hole is over once the ball or balls have landed. Nobody putts.
@@ -116,8 +116,12 @@ public struct Match {
         case .bullseye: return Int((0..<count).reduce(0.0) { $0 + (near[i][$1] ?? 0) })
         case .speed: return (0..<count).reduce(0) { n, k in n + (card[i][k].map { $0 * 10 + Int((near[i][k] ?? 0).rounded()) } ?? 0) }
         default: break }
-        var n = 0, pot = 0; for k in 0..<count where closed(k) { pot = setup.mode == .skins ? pot + 1 : 1; if let w = winner(k) { if w == i { n += pot }; pot = 0 } }; return n
+        var n = 0, pot = 0; for k in 0..<count where closed(k) { pot = carries ? pot + 1 : 1; if let w = winner(k) { if w == i { n += pot }; pot = 0 } }; return n
     }
+    /// Whether a tied hole goes to whoever wins the next one.
+    public var carries: Bool { setup.mode == .skins || setup.mode == .match }
+    /// How many holes winning this one gives: itself, and every tied one just before it.
+    public func stake(_ k: Int) -> Int { guard carries else { return 1 }; var n = 1, j = k - 1; while j >= 0, closed(j), winner(j) == nil { n += 1; j -= 1 }; return n }
     public static func worth(_ d: Int) -> Int { d <= -3 ? 12 : d == -2 ? 8 : d == -1 ? 4 : d == 0 ? 2 : d == 1 ? 1 : 0 }
     public func strokes(_ i: Int) -> Int { card[i].compactMap { $0 }.reduce(0, +) }
     public func toPar(_ i: Int) -> Int { (0..<count).reduce(0) { sum, k in sum + (card[i][k].map { $0 - spec(k).par } ?? 0) } }
@@ -132,6 +136,8 @@ public struct Match {
         default: return -points(i) }
     }
     public func level(_ a: Int, _ b: Int) -> Bool { score(a) == score(b) }
+    /// How many holes, or skins, someone has won. Nil in the games that are not won hole by hole.
+    public func tally(_ i: Int) -> String? { let n = points(i); switch setup.mode { case .match, .closest, .drive: return "\(n) won"; case .skins: return "\(n) skin\(n == 1 ? "" : "s")"; default: return nil } }
     /// A player's total as it is shown.
     public func total(_ i: Int) -> String { setup.mode == .knockout && out(i, before: count) ? "Out" : setup.mode.toPar ? signed(toPar(i)) : setup.mode == .speed ? Match.time(points(i)) : "\(points(i))" }
     public static func time(_ s: Int) -> String { "\(s / 60):" + (s % 60 < 10 ? "0" : "") + "\(s % 60)" }

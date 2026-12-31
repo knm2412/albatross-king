@@ -37,7 +37,8 @@ struct Bend {
     init(_ h: RealHole) {
         guard h.par > 3, let e = h.path.last, e[1] > 200, h.par > 4 || e[1] < 455 else { return }; long = e[1]; let mid = h.path.map { $0[0] }, wide = mid.max()! - mid.min()!, salt = h.name.unicodeScalars.reduce(Int(e[1])) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
         // A hole that turns already turns further the same way. A straight one gets a turn, a long straight one gets two.
-        if wide > long * 0.12 { size = (e[0] + mid.min()! + mid.max()! >= 0 ? 1 : -1) * long * 0.055 } else { twice = h.par == 5; size = (salt % 2 == 0 ? 1 : -1) * long * (twice ? 0.085 : 0.13) }
+        if wide > long * 0.12 { size = (e[0] + mid.min()! + mid.max()! >= 0 ? 1 : -1) * long * 0.09 } else { twice = h.par == 5; size = (salt % 2 == 0 ? 1 : -1) * long * (twice ? 0.12 : 0.18) }
+        if long > 560 { size *= 0.4 }      // long enough already
     }
     /// How far aside the ground is at a place down the hole.
     func at(_ f: Double) -> Double {
@@ -85,8 +86,8 @@ extension Course {
         DispatchQueue.concurrentPerform(iterations: files.count) { i in
             do { let c = try JSONDecoder().decode(RealCourse.self, from: Data(contentsOf: files[i]))
                 var long = 0; let holes = c.holes.map { h -> HoleSpec in var s = HoleSpec(name: h.name, par: h.par, path: Site.path(h), half: 15, green: (14, 12, 0), bunkers: [], ponds: [], gaps: [], trees: c.trees, site: Site(hole: h, land: c.land, sea: c.sea, trees: c.trees, bend: Bend(h)))
-                    // Every other long hole wants a curve off the tee: the way the hole turns, or left and right by turns.
-                    if h.par > 3 { long += 1; if long % 2 == 1 { let e = s.path.last!; s.gate = abs(e.x) > e.y * 0.07 ? (e.x > 0 ? 1 : -1) : long % 4 == 1 ? 1 : -1 } }; return s }
+                    // Every long hole wants a curve off the tee: the way the hole turns, or left and right by turns.
+                    if h.par > 3 { long += 1; let e = s.path.last!; s.gate = abs(e.x) > e.y * 0.07 ? (e.x > 0 ? 1 : -1) : long % 2 == 1 ? 1 : -1 }; return s }
                 let made = Course(name: c.name, about: c.about, theme: c.theme, star: min(max(c.star - 1, 0), c.holes.count - 1), holes: holes, place: c.place); lock.lock(); got[i] = made; lock.unlock()
             } catch { print("Skipped \(files[i].lastPathComponent): \(error)") }
         }

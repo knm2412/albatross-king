@@ -108,7 +108,7 @@ public final class SwingTracker {
         let pace = v / need, rush = putting ? 0 : Stroke.rush(pace); var s = putting ? Shape() : Shape(back: behind, through: across(p)); shape = s
         // A rushed swing goes a little further, and whatever was crooked about it counts for more.
         let lean = clamp(a / 14, -1, 1); s.back = clamp(s.back + rush * (s.back * 0.4 - lean * 0.35), -1.4, 1.4); s.through = clamp(s.through + rush * (s.through * 0.4 + lean * 0.35), -1.4, 1.4)
-        stroke = Stroke(power: power * tempo * (1 + 0.08 * rush), curve: s.curve, push: putting ? clamp(bent, -30, 30) * .pi / 180 * 0.14 : s.push, tempo: tempo, shape: shape, pace: pace)
+        stroke = Stroke(power: power * tempo * (1 + 0.04 * rush), curve: s.curve, push: putting ? clamp(bent, -30, 30) * .pi / 180 * 0.14 : s.push, tempo: tempo, shape: shape, pace: pace)
         blocked = true; phase = .ready; id = nil; past = []; crossed = nil; best = 0
     }
 }

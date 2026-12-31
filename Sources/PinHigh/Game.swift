@@ -31,7 +31,7 @@ final class Game {
     var club = 0, heading = 0.0, style = Style.normal, range = 10.0, looking = false, power = 0.0
     private(set) var plan: (club: Int, heading: Double, target: V3, power: Double, shape: Shape) = (0, 0, V3(), 1, Shape()), wind = V3(), lie = Surface.tee, callout: (text: String, small: String, color: F3, at: Double)?, says: [Int: (Int, Double)] = [:]
     var helpGrid = true, helpRing = true, tap: ((NSHapticFeedbackManager.FeedbackPattern) -> Void)?, cam = Camera()
-    private var coming: [Int: Stage] = [:], making = Set<Int>(), owed = 0.0, trail: [F3] = [], bits = Bits(), ghosts: [Int: (at: F3, to: F3)] = [:], swingBack: Float = 0, through: Float = -1, sent = 0.0, still = 0.0, clubM = float4x4(), clubKind = 0, ring: (V3, Double)?, arc: [F3] = [], roll: [F3] = [], ringKey = "", wantKey = "", start = V3(), waitHole: Int?, notch = 0, first = true, swishing = false
+    private var coming: [Int: Stage] = [:], making = Set<Int>(), owed = 0.0, trail: [F3] = [], bits = Bits(), ghosts: [Int: (at: F3, to: F3)] = [:], swingBack: Float = 0, through: Float = -1, sent = 0.0, still = 0.0, clubM = float4x4(), clubKind = 0, ring: (V3, Double)?, arc: [F3] = [], roll: [F3] = [], run: [F3] = [], ringKey = "", wantKey = "", start = V3(), waitHole: Int?, notch = 0, first = true, swishing = false, dropped = false
     /// The shape of the last swing.
     private(set) var shape = Shape(), bag: [Int] = []
     /// On other Macs' games everyone plays at once, and this is who plays here.
@@ -59,7 +59,7 @@ final class Game {
     }
     /// Gives the ball to a player, with a club and a line to start from.
     private func pick(_ i: Int) {
-        guard let h = hole else { return }; cur = i; hurry = false; let t = match.turns[i]; ball = Flight(at: t.ball); ball.wind = wind; lie = t.played ? h.surface(t.ball.x, t.ball.z) : .tee; ground = lie == .tee || lie == .green ? V2() : h.slope(t.ball.x, t.ball.z); plan = Caddie.plan(h, from: t.ball, tee: !t.played || setup.mode == .bullseye, bag: bag, boost: { [unowned self] in self.boost($0) })
+        guard let h = hole else { return }; cur = i; hurry = false; dropped = false; let t = match.turns[i]; ball = Flight(at: t.ball); ball.wind = wind; lie = t.played ? h.surface(t.ball.x, t.ball.z) : .tee; ground = lie == .tee || lie == .green ? V2() : h.slope(t.ball.x, t.ball.z); plan = Caddie.plan(h, from: t.ball, tee: !t.played || setup.mode == .bullseye, bag: bag, boost: { [unowned self] in self.boost($0) })
         club = plan.club; heading = plan.heading; style = .normal; range = Caddie.range(flat(t.ball, h.pin)); tracker.cancel(); tracker.stroke = nil; tracker.turn = 0; tracker.clubs = 0; trail = []; through = -1; swingBack = 0; looking = false; notch = 0; start = t.ball; want = nil; planning = false; ringKey = ""; swung = nil; path = []; hint = putting ? Shape() : plan.shape; drift = lean(plan.power); if hint.curve == 0, botTurn { heading -= drift }
     }
     private var benched: Bool { mine.map { match.out($0, before: match.hole) } ?? false }
@@ -89,7 +89,7 @@ final class Game {
 
     // MARK: things the player does
     func turn(by a: Double) { if phase == .aim { heading += a; if planning { hold() } } }
-    func change(_ n: Int) { guard phase == .aim, n != 0 else { return }; let was = club, at = bag.firstIndex(of: club) ?? 0; club = bag[min(max(at + n, 0), bag.count - 1)]; if club != was { let l = line; defer { point(l) }; if !Style.of(club).contains(style) { style = .normal }; sound?.play(.tick); tap?(.alignment); if putting { range = Caddie.range(left) }; if want != nil && (putting || Club.bag[was].putter) { want = nil }; if planning { lookDown() } } }
+    func change(_ n: Int) { guard phase == .aim, n != 0 else { return }; let was = club, at = bag.firstIndex(of: club) ?? 0; club = bag[min(max(at + n, 0), bag.count - 1)]; if club != was { let l = line; if !Style.of(club).contains(style) { style = .normal }; sound?.play(.tick); tap?(.alignment); if putting { range = Caddie.range(left) }; if want != nil && (putting || Club.bag[was].putter) { want = nil }; settle(l) } }
     /// Takes a club out of the bag by name.
     func take(_ c: Int) { if let a = bag.firstIndex(of: c), let b = bag.firstIndex(of: club) { change(a - b) } }
     // The shot being planned: straight, or bent round something. The line to where it lands is not the way it starts.
@@ -102,19 +102,29 @@ final class Game {
     /// Turns so that the shot lands on this line.
     private func point(_ l: Double) { drift = lean(want != nil ? wantPower : advice ?? 1); heading = l - drift; ringKey = "" }
     /// Plans with another of the nine shots, to the same place.
-    func favour(_ s: Shape) { guard phase == .aim, !putting, !botTurn else { return }; let l = line; hint = s; if let w = want { wantPower = solve(w) }; point(l); say(s.name, s.about) }
+    func favour(_ s: Shape) { guard phase == .aim, !putting, !botTurn else { return }; let l = line; hint = s; settle(l); say(s.name, s.about) }
+    /// How far away the player wants the ball to land. It outlives a club that cannot get there.
+    private var goal = 0.0
+    /// After another club or shot: the same place as before, with the power that now takes. The spot then stays put until the ground is clicked.
+    private func settle(_ l: Double) {
+        point(l); if want != nil { let d = goal; for _ in 0..<2 { aim(d); point(l) } } else if planning { spotFirst() }; if planning { hold(); lookDown() }
+    }
+    private func spotFirst() { let d = putting ? min(left, range) : flat(ball.p, land(clamp(advice ?? 1, 0.03, 1), heading)); want = d; goal = d; wantPower = solve(d) }
+    /// Where the shot is meant to land, to come back to.
+    var aimed: (line: Double, far: Double)? { planning && want != nil ? (line, goal) : nil }
+    func back(_ a: (line: Double, far: Double)) { guard planning, !pinned else { return }; point(a.line); for _ in 0..<2 { aim(a.far); point(a.line) } }
     // The view from above.
     private func land(_ p: Double, _ a: Double) -> V3 {
         guard let h = hole else { return ball.p }; if putting { return ball.p + way(a) * (range * p) }
         var f = Flight(at: ball.p); f.clear = true; f.hit(Shot(club: club, power: p, heading: a + hint.push, curve: hint.curve, style: style, boost: boost(club)), on: lie, slope: ground); var n = 0; while f.state == .air && f.landedAt == nil && n < 1500 { f.step(h); n += 1 }; return f.landedAt ?? f.p
     }
     /// The power that lands this far away along the line, by trying.
-    private func solve(_ d: Double) -> Double { if putting { return clamp(d / range, 0.03, 1) }; if flat(land(1, heading), ball.p) <= d { return 1 }; var a = 0.02, b = 1.0; for _ in 0..<11 { let m = (a + b) / 2; if flat(land(m, heading), ball.p) < d { a = m } else { b = m } }; return b }
-    func plan(_ on: Bool) { guard on != planning, !on || (phase == .aim && !botTurn && hole != nil) else { return }; planning = on; closeUp = false; pinned = false; ringKey = ""; if on { looking = false; if want == nil { want = putting ? min(left, range) : flat(ball.p, land(clamp(advice ?? 1, 0.03, 1), heading)); wantPower = solve(want!) }; lookDown() } }
+    private func solve(_ d: Double) -> Double { if putting { return clamp(d / range, 0.03, 1) }; if flat(land(1, heading), ball.p) <= d { return 1 }; var a = 0.02, b = 1.0; for _ in 0..<14 { let m = (a + b) / 2; if flat(land(m, heading), ball.p) < d { a = m } else { b = m } }; return b }
+    func plan(_ on: Bool) { guard on != planning, !on || (phase == .aim && !botTurn && hole != nil) else { return }; planning = on; closeUp = false; pinned = false; ringKey = ""; if on { looking = false; if want == nil { spotFirst() }; lookDown() } }
     /// Down to the landing spot, or back up to see the whole shot.
     func close(_ on: Bool) { guard planning else { return }; closeUp = on; lookDown() }
     /// Sets the power itself. The landing spot stays put after this until the ground is clicked.
-    func strength(_ p: Double) { guard planning else { return }; wantPower = clamp(p, 0.04, 1); want = max(flat(land(wantPower, heading), ball.p), 0.1); point(line); hold() }
+    func strength(_ p: Double) { guard planning else { return }; wantPower = clamp(p, 0.04, 1); want = max(flat(land(wantPower, heading), ball.p), 0.1); goal = want!; point(line); hold() }
     func hold() { pinned = true; ringKey = ""; if closeUp { lookDown() } }
     func loosen() { pinned = false }
     /// The white line at 100% power can be hidden when it is in the way. The club still goes just as far.
@@ -130,13 +140,15 @@ final class Game {
         var y = ball.p.y, q = V3(); for _ in 0..<5 { let k = (Double(above.eye.y) - y) / Double(-d.y); q = V3(Double(above.eye.x) + Double(d.x) * k, y, Double(above.eye.z) + Double(d.z) * k); y = h.height(q.x, q.z) }
         let g = q - ball.p; guard hypot(g.x, g.z) > (putting ? 0.05 : 1) else { return }; let l = atan2(g.x, -g.z); heading = l - drift; aim(hypot(g.x, g.z)); point(l)
     }
-    private func aim(_ d: Double) { want = d; wantPower = solve(d); if wantPower >= 1 { want = min(d, flat(land(1, heading), ball.p)) } else if wantPower < 0.04 { wantPower = 0.04 }; ringKey = "" }
+    private func aim(_ d: Double) { goal = d; want = d; wantPower = solve(d); if wantPower >= 1 { want = min(d, flat(land(1, heading), ball.p)) } else if wantPower < 0.04 { wantPower = 0.04 }; ringKey = "" }
     /// A little further or shorter, for the arrow keys.
-    func nudge(_ n: Int) { guard planning, let w = want else { return }; aim(max(w + Double(n) * (putting ? 0.1 : 2), putting ? 0.1 : 2)); hold() }
+    func nudge(_ n: Double) { guard planning, let w = want else { return }; aim(max(w + n * (putting ? 0.02 : 0.5 * yard), putting ? 0.1 : 2)); hold() }
+    /// To the side by the same small step on the ground, however far away the spot is.
+    func sidle(_ n: Double) { guard planning, let w = want else { turn(by: n * 0.003); return }; turn(by: n * (putting ? 0.01 : 0.5 * yard) / max(w, putting ? 0.5 : 10)) }
     /// The pointer goes where the ring is, so nothing jumps.
     var target: F3? { want.map { let q = ball.p + way(line) * $0; return F3(Float(q.x), Float(hole?.height(q.x, q.z) ?? 0), Float(q.z)) } }
     func cycle() { guard phase == .aim, !putting, tracker.phase == .ready else { return }; let l = Style.of(club); play(l[((l.firstIndex(of: style) ?? 0) + 1) % l.count]) }
-    func play(_ s: Style) { guard phase == .aim, Style.of(club).contains(s) else { return }; let l = line; style = s; point(l); sound?.play(.click); say(s.name, s.about); if planning { lookDown() } }
+    func play(_ s: Style) { guard phase == .aim, Style.of(club).contains(s) else { return }; let l = line; style = s; settle(l); sound?.play(.click); say(s.name, s.about) }
     /// Space, a click or a tap of a finger moves on when there is nothing to hit.
     func skip() { if botTurn { hurry = true } else if phase == .intro && clock - since > 0.6 { ready() } else if phase == .board && clock - since > 1.2 && link?.role != .guest { onward() } }
     func remark(_ k: Int) { guard let l = link, let m = mine, remarks.indices.contains(k) else { return }; says[players[m].id] = (k, clock); l.send(.say(id: players[m].id, what: k)) }
@@ -207,7 +219,7 @@ final class Game {
                 case .bounce(let s, let v): if s == .sand || s == .waste { sound?.play(.sand, v / 14); bits.burst(p, Int(v * 2.2), [sandy], speed: 1.3, up: Float(v) * 0.16, size: 0.016) } else { sound?.play(.bounce, v / 16); if v > 6 && s != .green { bits.burst(p, 10, [F3(0.33, 0.52, 0.18), F3(0.24, 0.38, 0.12)], speed: 1, up: 2, size: 0.014) } }
                 case .splash: sound?.play(.splash); bits.burst(p, 110, [F3(0.90, 0.96, 1), F3(0.70, 0.86, 0.94)], speed: 2.4, up: 7.5, size: 0.035, life: 1.3)
                 case .leaves: sound?.play(.leaves, 0.8); bits.burst(p, 14, [F3(0.36, 0.52, 0.18), F3(0.50, 0.60, 0.22)], speed: 1.2, up: 1, size: 0.05, life: 1.8, fall: 2)
-                case .wood: sound?.play(.wood); case .pin: sound?.play(.pin); say("Off the stick!"); case .lip: sound?.play(.cup, 0.25); say("Lipped out", "", F3(1, 0.8, 0.5)); case .drop(let v): sound?.play(.cup, min(0.25 + v * 0.45, 1)); case .holed: break
+                case .wood: sound?.play(.wood); case .pin: sound?.play(.pin); say("Off the stick!"); case .lip: sound?.play(.lip, 0.25); say("Lipped out", "", F3(1, 0.8, 0.5)); case .drop: if !dropped { dropped = true; sound?.play(.cup) }; case .holed: break
             } }
             if !ball.inCup, ball.state != .holed, let l = trail.last, simd_distance(l, p) > (putting ? 0.05 : 0.7) { trail.append(p) }
         }
@@ -241,7 +253,7 @@ final class Game {
         switch setup.mode {
         case .stroke, .bag, .storm, .points, .speed: break
         case .knockout: if let i = players.indices.first(where: { match.out($0, before: k + 1) && !match.out($0, before: k) }) { say(players[i].name, "is out", tints[players[i].color]); sound?.play(.aww) } else { say("Nobody out", "The worst score was a tie") }
-        default: if let w = match.winner(k) { say(players[w].name, setup.mode == .skins ? "takes the skin" : setup.mode == .closest ? "is closest" : setup.mode == .drive ? "hit it longest" : "wins the hole", tints[players[w].color]) } else { say("Tied", setup.mode == .skins ? "The skin carries over" : "") } }
+        default: if let w = match.winner(k) { say(players[w].name, (setup.mode == .skins ? (match.stake(k) > 1 ? "takes \(match.stake(k)) skins" : "takes the skin") : setup.mode == .closest ? "is closest" : setup.mode == .drive ? "hit it longest" : match.stake(k) > 1 ? "wins \(match.stake(k)) holes" : "wins the hole") + (match.tally(w).map { ", \($0)" } ?? ""), tints[players[w].color]) } else { say("Tied", match.carries && k + 1 < match.count ? "The next hole is worth \(match.stake(k + 1))" : "") } }
     }
 
     // MARK: what it looks like
@@ -263,6 +275,9 @@ final class Game {
         let s = tracker.phase == .ready ? hint : tracker.phase == .back ? Shape(back: tracker.shape.back, through: -tracker.shape.back) : tracker.shape
         let p = tracker.phase == .ready ? (want != nil ? wantPower : 1.0) : max(tracker.pull, 0.03), key = "\(planning) \(Int(s.back * 40)) \(Int(s.through * 40)) \(club) \(style) \(Int(p * 200)) \(Int(heading * 2000)) \(ball.p.x)"; guard key != ringKey else { return }; ringKey = key
         var f = Flight(at: ball.p); f.hit(Shot(club: club, power: p, heading: heading + s.push, curve: s.curve, style: style, boost: boost(club)), on: lie, slope: ground); var n = 0; arc = []; while f.state == .air && f.landedAt == nil && n < 1500 { f.step(h); n += 1; if n % 14 == 0 { arc.append(F3(f.p)) } }; if tracker.phase == .ready && !planning { arc = [] }; let q = f.landedAt ?? f.p; ring = (h.on(q.x, q.z), p)
+        // From there it bounces and rolls on until it lies still.
+        func low(_ p: V3) -> F3 { F3(Float(p.x), max(Float(h.height(p.x, p.z)), Float(h.water)), Float(p.z)) }
+        run = [low(q)]; n = 0; while f.state.moving && n < 5000 { f.step(h); n += 1; let g = low(f.p); if simd_distance(run.last!, g) > 0.4 { run.append(g) } }; run.append(low(f.p))
     }
     /// Where the camera stands behind a ball.
     private func behind(_ p: V3, _ a: Double, _ h: Hole, putt: Bool) -> Camera {
@@ -306,8 +321,9 @@ final class Game {
         var m = Mesh(); let c = tints[players[cur].color], eye = cam.eye
         if phase == .aim && !putting, let (q, _) = ring {        // where a straight shot lands
             let r = max(2.2, simd_distance(F3(q), eye) * 0.016); for (k, w, a) in [(r, r * 0.09, Float(0.95)), (r * 0.18, r * 0.09, 0.95)] { m.style(.glow, c, a); let n = 40; strip(&m, (0...n).map { let a = Float($0) / Float(n) * 2 * .pi, x = q.x + Double(cos(a) * k), z = q.z + Double(sin(a) * k); return F3(Float(x), max(Float(h.height(x, z)), Float(h.water)), Float(z)) }, w, up: 0.12) }
-            // and a beam over it, to find it from far away
-            let far = simd_distance(F3(q), eye), s = normalize(cross(F3(q) - eye, F3(0, 1, 0))) * far * 0.0016, tall = far * 0.075; for k in 0..<8 { let a = Float(k) / 8, b = Float(k + 1) / 8; m.style(.glow, c, 0.85 * (1 - a) * (1 - a)); m.quad(F3(q) - s + F3(0, tall * a, 0), F3(q) + s + F3(0, tall * a, 0), F3(q) + s + F3(0, tall * b, 0), F3(q) - s + F3(0, tall * b, 0), [F3(0, 1, 0)]) }
+            // and the way it bounces and rolls from there, with a dot where it stops
+            let end = run.last ?? F3(q), w = max(0.10, simd_distance(end, eye) * 0.0022); if run.count > 2 { m.style(.glow, c, 0.8); strip(&m, run, w, up: 0.14) }
+            m.style(.glow, F3(1, 1, 1), 0.95); let e = w * 2.8; for (k, t) in [(e, w * 0.7), (w * 0.5, w)] { strip(&m, (0...24).map { let a = Float($0) / 24 * 2 * .pi; return end + F3(cos(a) * k, 0, sin(a) * k) }, t, up: 0.16) }
         }
         if planning, !putting, showFull {      // as far as this club goes
             let a0 = heading; m.style(.glow, F3(1, 1, 1), 0.5); strip(&m, (-24...24).map { let q = ball.p + way(a0 + Double($0) * 0.02) * reachMax; return F3(Float(q.x), max(Float(h.height(q.x, q.z)), Float(h.water)), Float(q.z)) }, 0.4, up: 0.3)

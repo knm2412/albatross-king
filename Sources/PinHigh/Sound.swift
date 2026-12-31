@@ -3,7 +3,7 @@ import GolfCore
 
 /// Bounces and splashes are made in code when the game starts. The birds, the crowd, the swing and the club on the ball are real recordings (see README), in Resources/air.
 final class Sound {
-    enum Clip: String, CaseIterable { case woodPerfect, woodGood, woodLeft, woodRight, ironPerfect, ironGood, ironLeft, ironRight, putt, swing, bounce, sand, splash, cup, leaves, wood, pin, tick, click, cheer, big, aww }
+    enum Clip: String, CaseIterable { case woodPerfect, woodGood, woodLeft, woodRight, ironPerfect, ironGood, ironLeft, ironRight, putt, swing, bounce, sand, splash, cup, lip, leaves, wood, pin, tick, click, cheer, big, aww }
     /// The sound of a hit: pushed left is a dull thud, pushed right a thin click, and straight at the right power a clean crack.
     static func hit(wood: Bool, side: Int, perfect: Bool) -> Clip { side < 1 ? (wood ? .woodLeft : .ironLeft) : side > 1 ? (wood ? .woodRight : .ironRight) : perfect ? (wood ? .woodPerfect : .ironPerfect) : (wood ? .woodGood : .ironGood) }
     private let engine = AVAudioEngine(), format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
@@ -55,11 +55,11 @@ final class Sound {
         func fill(_ sec: Double, _ f: (Double) -> Double) -> [Float] { (0..<Int(sec * rate)).map { let t = Double($0) / rate; return Float(tanh(f(t)) * min(1, (sec - t) * 60)) } }
         func w() -> Double { r.next(-1, 1) }
         switch c {
-        case .woodPerfect, .woodGood, .woodLeft, .woodRight, .ironPerfect, .ironGood, .ironLeft, .ironRight, .putt, .swing, .cheer, .big: NSLog("No recording: \(c.rawValue)"); return [0, 0]
+        case .woodPerfect, .woodGood, .woodLeft, .woodRight, .ironPerfect, .ironGood, .ironLeft, .ironRight, .putt, .swing, .cup, .cheer, .big: NSLog("No recording: \(c.rawValue)"); return [0, 0]
         case .bounce: return fill(0.2) { t in sin(tau * (95 * t + 1.2 * (1 - exp(-t * 60)))) * exp(-t * 32) * 0.9 + a.step(w(), 700) * exp(-t * 45) * 1.2 }
         case .sand: return fill(0.35) { t in let n = w(); return (a.step(n, 3800) - b.step(n, 500)) * exp(-t * 15) * 1.1 + sin(tau * 80 * t) * exp(-t * 40) * 0.5 }
         case .splash: return fill(1.1) { t in let n = w(), k = min(t * 40, 1); var y = (a.step(n, 2600) - b.step(n, 300)) * k * exp(-t * 5) * 1.2; for (at, hz) in [(0.12, 420.0), (0.22, 610), (0.31, 380), (0.45, 720), (0.6, 540)] where t > at { let q = t - at; y += sin(tau * (hz * q + hz * 3 * q * q)) * exp(-q * 34) * 0.28 }; return y }
-        case .cup: return fill(0.6) { t in var y = 0.0; for (at, g) in [(0.0, 1.0), (0.075, 0.6), (0.135, 0.42), (0.18, 0.3), (0.215, 0.2)] where t >= at { let q = t - at; y += g * (sin(tau * 510 * q) * exp(-q * 48) + sin(tau * 1240 * q) * exp(-q * 75) * 0.5 + sin(tau * 205 * q) * exp(-q * 34) * 0.6) }; return y * 0.8 }
+        case .lip: return fill(0.6) { t in var y = 0.0; for (at, g) in [(0.0, 1.0), (0.075, 0.6), (0.135, 0.42), (0.18, 0.3), (0.215, 0.2)] where t >= at { let q = t - at; y += g * (sin(tau * 510 * q) * exp(-q * 48) + sin(tau * 1240 * q) * exp(-q * 75) * 0.5 + sin(tau * 205 * q) * exp(-q * 34) * 0.6) }; return y * 0.8 }
         case .leaves: return fill(0.4) { t in let n = w(); return (n - a.step(n, 2500)) * (0.5 + 0.5 * sin(t * 90 + 4 * d.step(n, 30))) * sin(min(t / 0.4, 1) * .pi) * 0.45 }
         case .wood: return fill(0.25) { t in sin(tau * 330 * t) * exp(-t * 38) * 0.8 + sin(tau * 795 * t) * exp(-t * 55) * 0.5 + a.step(w(), 2000) * exp(-t * 120) }
         case .pin: return fill(0.7) { t in (sin(tau * 1130 * t) * 0.5 + sin(tau * 2710 * t) * 0.3 + sin(tau * 4100 * t) * 0.15) * exp(-t * 9) * 0.6 }
