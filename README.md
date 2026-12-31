@@ -41,35 +41,28 @@ open "build/Albatross King.app"
 | Hold Space | Look ahead while aiming, speed up any shot in the air |
 | Click, or V | Pick where the ball lands: move the pointer and click, or set the power with the bar, − and +. The gold line then shows that power |
 | Z | Close up of the landing spot, while picking it |
-| Arrow keys | Aim and change club. Shift aims finely |
+| H | Hide or show the white line at 100% power, while picking it |
+| Arrow keys | Aim and change club. While picking the landing spot each tap moves it half a yard. Hold to go faster, Shift for even finer |
 | C | Open the bag |
 | S | Next shot type |
+| F | Change your flag |
 | 1 to 4 | Say something to the others |
 | M | Sound |
 | Esc | Pause |
 
 Shots: Normal, Backspin, Runner, Punch, Stinger, High, Flop and Chip. Each club has the ones that suit it.
 
+The shot depends on the path of your finger, how far back it goes and how fast it comes through. Too slow falls short, too fast goes further but wild. The slope under the ball, the grass or sand and the wind count too. After each shot a small circle shows your swing, with its speed and power beside it.
+
+About eleven drives on every course have tall trees across the straight way. Those need a big slice (A1) or hook (C3), and the panel lights up the one to use. While the pointer is free you can click any of the nine shots to plan with it.
+
+Every finished round is kept under Scorecards in the menu, and there are ten flags to pick from in Settings.
+
 Putting is the same swing, only shorter. The gold line on the power bar is right for flat grass, so add some uphill and take some off downhill.
 
 ## Games
 
 Stroke Play, Match Play, Skins, Points Rush, Knockout, Speed Golf, Short Bag, Storm, Closest to the Pin, Long Drive and Bullseye. The menu says in one line how each is won.
-
-## Shop
-
-Every hole pays coins: 25 for a par, 50 for a birdie, 100 for an eagle and 250 for a hole in one. Spend them on clubs in the shop, which has six new ones each day at midnight, the same six for everybody.
-
-| | Price | Driver, woods, irons, wedges | Putter |
-|---|---|---|---|
-| Common | 200 | +2% distance | 15% straighter putts |
-| Rare | 500 | +4% distance | 30% straighter putts |
-| Epic | 1100 | +7% distance | 45% straighter putts |
-| Legendary | 2500 | +10% distance | 60% straighter putts |
-
-The brands are Wilson, Mizuno, Ping, Cobra, TaylorMade, Callaway, PXG and Titleist. The club designs, rarities and distances are made up for the game. This game is not made, sponsored or approved by any of these companies, and their names are their own trademarks.
-
-![The shop](docs/shop.jpg)
 
 ## Courses
 
@@ -85,7 +78,7 @@ Map data © OpenStreetMap contributors, available under the Open Database Licens
 
 ## Sound
 
-The birds, the swing and the hits are real recordings from freesound.org, all CC0 (free for any use): birds by [studiogreenhill](https://freesound.org/s/726349/), swing by [JaredPaulOW](https://freesound.org/s/595067/), hits by [Scottrex05](https://freesound.org/s/593483/), [Jarryd28](https://freesound.org/s/655867/), [Mikes-MultiMedia](https://freesound.org/s/402994/), [fluctuating_frequency](https://freesound.org/s/622415/) and [MioMeg](https://freesound.org/s/707022/), and the putt by [170129](https://freesound.org/s/408260/).
+The birds, the swing and the hits are real recordings from freesound.org, all CC0 (free for any use): birds by [studiogreenhill](https://freesound.org/s/726349/), swing by [JaredPaulOW](https://freesound.org/s/595067/), hits by [Scottrex05](https://freesound.org/s/593483/), [Jarryd28](https://freesound.org/s/655867/), [Mikes-MultiMedia](https://freesound.org/s/402994/), [fluctuating_frequency](https://freesound.org/s/622415/) and [MioMeg](https://freesound.org/s/707022/), the putt by [170129](https://freesound.org/s/408260/), the ball in the cup by [Scottrex05](https://freesound.org/s/593482/), and the applause by [craigsmith](https://freesound.org/s/479967/) and [kyles](https://freesound.org/s/455659/).
 
 A perfect hit cracks, one pushed left thuds, and one pushed right clicks.
 
@@ -117,4 +110,4 @@ This runs the clubs, every hole, the rules, the swing and the link between Macs.
 .build/release/PinHigh --bench                                # drawing speed
 ```
 
-   
+     
