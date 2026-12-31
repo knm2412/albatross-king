@@ -34,7 +34,7 @@ final class Sound {
     static let stereo = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
     static let folder = Bundle.main.url(forResource: "air", withExtension: nil) ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Resources/air")
     /// Every frame. A few birds far off for a while, then a long quiet. far: in a menu, where they sit further back.
-    func step(_ dt: Double, far: Bool) { guard ready else { return }; if !engine.isRunning { tried += dt; if tried > pause { pause = min(pause * 3, 120); wake() }; return }; pause = 3;; hour += dt; let sing = hour.truncatingRemainder(dividingBy: 48) < 13; ease(bed, "birds", sing ? (far ? 0.03 : 0.07) : 0, dt) }
+    func step(_ dt: Double, far: Bool) { guard ready else { return }; if !engine.isRunning { tried += dt; if tried > pause { pause = min(pause * 3, 120); wake() }; return }; pause = 3; hour += dt; let sing = hour.truncatingRemainder(dividingBy: 48) < 13; ease(bed, "birds", sing ? (far ? 0.03 : 0.07) : 0, dt) }
     private var hour = 0.0
     private func ease(_ l: Layer, _ name: String, _ to: Double, _ dt: Double) {
         let right = l.has == name; l.level += ((right ? to : 0) - l.level) * (1 - exp(-dt * (right ? 1.1 : 4))); l.node.volume = Float(l.level)
