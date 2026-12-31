@@ -1,3 +1,4 @@
+import Guard
 import AVFoundation
 import AppKit
 import simd
@@ -59,6 +60,7 @@ func air(_ folder: String) throws {
         print(n, String(format: "%.0f s, %.1f dB, half seconds %.1f to %.1f, at the seam %.1f, seam step %.4f (largest %.4f)", Double(c) / 44100, part(0, c), usual.min()!, usual.max()!, part(-w / 2, w), jump, steps))
         check(jump <= steps, "\(n) clicks at the seam"); check(part(-w / 2, w) > usual.min()! - 3 && part(-w / 2, w) < usual.max()! + 3, "\(n) jumps at the seam"); check(side > 0.0005, "\(n) is flat"); check((0..<c).allSatisfy { abs(p[$0]) < 1 }, "\(n) clips")
     }
+    check(attempt { AVAudioPlayerNode().play() } != nil, "an error from the sound would end the game"); check(attempt {} == nil, "an error out of nowhere")
     let s = Sound(); s.start(silent: true); let from = Date(); repeat { for _ in 0..<20 { _ = s.listen(0.1); pump(0.02) } } while !s.singing && Date().timeIntervalSince(from) < 30; check(s.singing, "the birds never loaded"); _ = s.listen(5); let y = s.listen(110), l = loud(y); _ = s.listen(4, far: true); let far = loud(s.listen(110, far: true))
     var deep = 0.0, all = 0.0, low = 0.0; for v in y[0] { low += (Double(v) - low) * 0.07; deep += low * low; all += Double(v * v) }   // below about 500 Hz
     print(String(format: "playing %.1f dB, in the menu %.1f dB, %.1f%% of it low", l, far, 100 * deep / all)); check(l > -74 && l < -52, "level"); check(far < l - 3, "no quieter in the menu"); check(deep / all < 0.05, "a rumble like wind")

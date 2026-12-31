@@ -1,3 +1,4 @@
+import Guard
 import AVFoundation
 import GolfCore
 
@@ -16,22 +17,29 @@ final class Sound {
         guard !ready else { return }; ready = true; if silent { try? engine.enableManualRenderingMode(.offline, format: Self.stereo, maximumFrameCount: 4096) }
         for c in Clip.allCases { clips[c] = buffer(Self.recorded(c) ?? Self.make(c)) }
         for _ in 0..<8 { let p = AVAudioPlayerNode(); engine.attach(p); engine.connect(p, to: engine.mainMixerNode, format: format); players.append(p) }; engine.attach(bed.node); engine.connect(bed.node, to: engine.mainMixerNode, format: Self.stereo); bed.node.volume = 0
-        do { try engine.start(); players.forEach { $0.play() } } catch { NSLog("No sound: \(error)"); ready = false }; engine.mainMixerNode.outputVolume = on ? 1 : 0
-        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in guard let self else { return }; try? self.engine.start(); self.players.forEach { $0.play() }; self.bed.has = nil; self.bed.level = 0 }
+        engine.mainMixerNode.outputVolume = on ? 1 : 0; wake()
+        // Another output, such as headphones, stops the engine.
+        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in self?.wake() }
     }
-    func play(_ c: Clip, _ volume: Double = 1) { guard ready, on, engine.isRunning, volume > 0.02, let b = clips[c] else { return }; let p = players[next]; next = (next + 1) % players.count; p.volume = Float(min(volume, 1)); p.scheduleBuffer(b, at: nil, options: .interrupts); p.play() }
+    /// Starts the sound, or tries again in a while. A Mac that is asleep, locked or changing headphones may have no sound to give, and that must not stop the game.
+    private func wake() {
+        tried = 0; bed.has = nil; bed.loading = nil; bed.level = 0
+        let why = attempt { do { if !engine.isRunning { try engine.start() }; if engine.isRunning { players.forEach { $0.play() } } } catch { NSLog("No sound yet: \(error.localizedDescription)") } }; if let why { NSLog("No sound yet: \(why)"); _ = attempt { engine.stop() } }
+    }
+    private var tried = 0.0, pause = 3.0       // each try can hold things up for seconds, so they get rarer
+    func play(_ c: Clip, _ volume: Double = 1) { guard ready, on, engine.isRunning, volume > 0.02, let b = clips[c] else { return }; let p = players[next]; next = (next + 1) % players.count; p.volume = Float(min(volume, 1)); if let why = attempt({ p.scheduleBuffer(b, at: nil, options: .interrupts); p.play() }) { NSLog("No sound: \(why)") } }
 
     // Birds, and nothing else: no wind and no waves.
     private final class Layer { let node = AVAudioPlayerNode(); var has: String?, loading: String?, level = 0.0 }
     static let stereo = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
     static let folder = Bundle.main.url(forResource: "air", withExtension: nil) ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Resources/air")
     /// Every frame. A few birds far off for a while, then a long quiet. far: in a menu, where they sit further back.
-    func step(_ dt: Double, far: Bool) { guard ready, engine.isRunning else { return }; hour += dt; let sing = hour.truncatingRemainder(dividingBy: 48) < 13; ease(bed, "birds", sing ? (far ? 0.03 : 0.07) : 0, dt) }
+    func step(_ dt: Double, far: Bool) { guard ready else { return }; if !engine.isRunning { tried += dt; if tried > pause { pause = min(pause * 3, 120); wake() }; return }; pause = 3;; hour += dt; let sing = hour.truncatingRemainder(dividingBy: 48) < 13; ease(bed, "birds", sing ? (far ? 0.03 : 0.07) : 0, dt) }
     private var hour = 0.0
     private func ease(_ l: Layer, _ name: String, _ to: Double, _ dt: Double) {
         let right = l.has == name; l.level += ((right ? to : 0) - l.level) * (1 - exp(-dt * (right ? 1.1 : 4))); l.node.volume = Float(l.level)
-        guard !right, l.level < 0.004, l.loading != name else { return }; l.loading = name; l.has = nil; l.node.stop()
-        files.async { [weak self] in let b = Self.loop(name); DispatchQueue.main.async { guard let self, l.loading == name else { return }; l.loading = nil; l.has = name; if let b, self.engine.isRunning { l.node.scheduleBuffer(b, at: nil, options: .loops); l.node.play() } } }
+        guard !right, l.level < 0.004, l.loading != name else { return }; l.loading = name; l.has = nil; _ = attempt { l.node.stop() }
+        files.async { [weak self] in let b = Self.loop(name); DispatchQueue.main.async { guard let self, l.loading == name else { return }; l.loading = nil; l.has = name; if let b, self.engine.isRunning { _ = attempt { l.node.scheduleBuffer(b, at: nil, options: .loops); l.node.play() } } } }
     }
     /// A recording as an endless loop: its last three seconds melt into its first three.
     static func loop(_ name: String) -> AVAudioPCMBuffer? {
