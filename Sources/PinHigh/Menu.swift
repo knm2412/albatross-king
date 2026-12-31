@@ -9,7 +9,7 @@ enum Page: Int, CaseIterable { case here, near, shop, scores, how, settings, qui
 enum Hit { case page(Page), slot(Int), tint(Int), drop(Int), course(Int), mode(Mode), count(Int), tee, me, meTint, host, join(Int), code, joinCode, copyCode, leave, start, toggle(Int), resume, quitRound, again, home, bot, level(Int), buy(Int), wear(Int), swap(Int), flag(Int), round(Int) }
 
 /// What the menu shows and changes. Kept between launches.
-struct Prefs: Codable { var names = ["Player 1"], colors = [0], me = "", tint = 0, setup = Setup(), sound = true, taps = true, grid = true, ring = true, best: [Int: Int] = [:], bots: [Int]?, coins: Int?, owned: [Int]?, worn: [Int]?, flag: Int?, noLine: Bool?, tops: [String: Int]?, rounds: [Round]?        // owned and worn: clubs from the shop. bots: how good each player's bot is, or -1 for a person
+struct Prefs: Codable { var names = ["Player 1"], colors = [0], me = "", tint = 0, setup = Setup(), sound = true, taps = true, grid = true, ring = true, best: [Int: Int] = [:], bots: [Int]?, coins: Int?, owned: [Int]?, worn: [Int]?, flag: Int?, noLine: Bool?, noFlag: Bool?, tops: [String: Int]?, rounds: [Round]?        // owned and worn: clubs from the shop. bots: how good each player's bot is, or -1 for a person
     func bot(_ i: Int) -> Int? { bots.flatMap { $0.indices.contains(i) && $0[i] >= 0 ? $0[i] : nil } }
     /// Everybody starts with enough for one common club.
     var purse: Int { get { coins ?? 200 } set { coins = max(newValue, 0) } }

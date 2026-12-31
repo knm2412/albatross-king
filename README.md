@@ -42,7 +42,9 @@ open "build/Albatross King.app"
 | Click, or V | Pick where the ball lands: move the pointer and click, or set the power with the bar, − and +. The gold line then shows that power |
 | Z | Close up of the landing spot, while picking it |
 | H | Hide or show the white line at 100% power, while picking it |
-| Arrow keys | Aim and change club. While picking the landing spot each tap moves it half a yard. Hold to go faster, Shift for even finer |
+| G | Take the flag out of the hole, or put it back |
+| Arrow keys | Move the landing spot: left and right, further and shorter. Hold to go faster, Shift for even finer |
+| [ and ] | Change club |
 | C | Open the bag |
 | S | Next shot type |
 | F | Change your flag |
@@ -54,7 +56,7 @@ Shots: Normal, Backspin, Runner, Punch, Stinger, High, Flop and Chip. Each club 
 
 The shot depends on the path of your finger, how far back it goes and how fast it comes through. Too slow falls short, too fast goes further but wild. The slope under the ball, the grass or sand and the wind count too. After each shot a small circle shows your swing, with its speed and power beside it.
 
-About eleven drives on every course have tall trees across the straight way. Those need a big slice (A1) or hook (C3), and the panel lights up the one to use. While the pointer is free you can click any of the nine shots to plan with it.
+About twelve drives on every course have trees across the straight way: a wall of pines, giant broad trees, a wild wood, a slanting row or two groves. Those need a big slice (A1) or hook (C3), and the panel lights up the one to use. While the pointer is free you can click any of the nine shots to plan with it.
 
 Every finished round is kept under Scorecards in the menu, and there are ten flags to pick from in Settings.
 

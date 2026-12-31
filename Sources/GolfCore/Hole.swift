@@ -32,7 +32,7 @@ public final class Hole {
     public private(set) var ground: [Float] = [], slopeX: [Float] = [], slopeZ: [Float] = []
     public private(set) var water = -100.0, pin = V3(), tee = V3(), trees: [Tree] = []
     private var fields: [Field] = [], base = 0.0, spin = (c: 1.0, s: 0.0)      // for real holes: fairway, green, bunkers, tees, water, islands, woods
-    private var buckets: [Int: [Int]] = [:], greenMid = V2(), greenH = 0.0, teeH = 0.0, tilt = V2(), salt = 0
+    private var buckets: [Int: [Int]] = [:], greenMid = V2(), greenH = 0.0, teeH = 0.0, tilt = V2(), salt = 0, wild = 0
     public static let cup = 0.068, cupDeep = 0.10
     public var center: V3 { V3(greenMid.x, greenH, greenMid.y) }
     public var yards: Int { Int((length / yard).rounded()) }
@@ -40,7 +40,7 @@ public final class Hole {
     /// `seed` moves the pin. The ground is always the same.
     public init(_ spec: HoleSpec, _ theme: Theme, seed: Int = 1) {
         self.spec = spec; self.theme = theme; self.seed = seed
-        salt = spec.name.unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
+        salt = spec.name.unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }; wild = salt; if let q = spec.site { wild = (q.hole.at + q.hole.path.joined()).reduce(salt) { ($0 &* 31 &+ Int(abs($1) * 1000)) & 0xFFFF } }      // "Hole 1" is not the same on every course
         // The middle of the hole: a smooth line through the points.
         let P = spec.path.map { V3($0.x, -$0.y, $0.z) }; var s = 0.0
         for i in 0..<(P.count - 1) {
@@ -206,21 +206,21 @@ public final class Hole {
         pin = on(best.1.x, best.1.y)
     }
     private func plant() {
-        var r = RNG(salt &+ 99); let gap = theme == .park ? 6.6 : theme == .desert ? 8.0 : theme == .links ? 5.5 : 7.0, real = spec.site != nil, mapped = spec.site.map { $0.hole.woods.count > 2 } ?? false
+        var r = RNG(wild &+ 99); let gap = theme == .park ? 6.6 : theme == .desert ? 8.0 : theme == .links ? 5.5 : 7.0, real = spec.site != nil, mapped = spec.site.map { $0.hole.woods.count > 2 } ?? false
         for z in stride(from: z0 + 3, to: z0 + Double(nz) - 3, by: gap) { for x in stride(from: x0 + 3, to: x0 + Double(nx) - 3, by: gap) {
             let px = x + r.next(-0.42, 0.42) * gap, pz = z + r.next(-0.42, 0.42) * gap, a = r.next(), b = r.next(), size = r.next(0.72, 1.25), turn = r.next(0, 2 * .pi), tint = r.next(), e = edges(px, pz), h = height(px, pz); if real && near(V2(px, pz)).d < 15 { continue }
             guard e.fair > 5, e.green > 10, e.bunker > 2.5, e.tee > 5, h > water + 0.4, (real || e.off > min(spec.half, 11) + (pz > -70 ? 0 : 3)) else { continue }
-            if real, let q = spec.site { let k = min(max(Int(pz - z0), 0), nz - 1) * nx + min(max(Int(px - x0), 0), nx - 1), deep = Double(fields[6].v[k]), lone = noise(px / 30, pz / 30, salt + 40), thick = mapped ? (deep < 0 ? 0.74 : 0.18 * q.trees * (lone > 0 ? 1.6 : 0.6)) : q.trees * clamp(0.42 + lone * 0.9, 0.08, 0.86); var kind = -1
+            if real, let q = spec.site { let k = min(max(Int(pz - z0), 0), nz - 1) * nx + min(max(Int(px - x0), 0), nx - 1), deep = Double(fields[6].v[k]), lone = noise(px / 30, pz / 30, wild + 40), thick = mapped ? (deep < 0 ? 0.74 : 0.18 * q.trees * (lone > 0 ? 1.6 : 0.6)) : q.trees * clamp(0.42 + lone * 0.9, 0.08, 0.86); var kind = -1
                 switch theme {
-                case .park: if a < thick { kind = noise(px / 50, pz / 50, salt + 41) + (b - 0.5) * 0.5 > 0 ? 0 : 1 } else if a > 0.97 { kind = 4 }
+                case .park: if a < thick { kind = noise(px / 50, pz / 50, wild + 41) + (b - 0.5) * 0.5 > 0 ? 0 : 1 } else if a > 0.97 { kind = 4 }
                 case .links: if a < thick * 0.6 { kind = b < 0.35 ? 0 : 1 } else if e.fair > 9 && lone > 0.12 && b < 0.62 { kind = 4 }
                 case .desert: if a < 0.075 { kind = 3 } else if a < 0.36 { kind = 4 } else if a < 0.42 { kind = 5 } else if a > 1 - thick * 0.3 { kind = 1 }
                 case .islands: if a < thick { kind = b < 0.45 ? 2 : b < 0.7 ? 0 : 1 } else if a > 0.9 { kind = 4 }
                 }
                 if kind >= 0 { trees.append(Tree(x: px, y: h, z: pz, size: size, kind: kind, turn: turn, tint: tint)) }; continue }
-            let wood = noise(px / 38, pz / 38, salt + 40) + smooth(spec.half + 6, spec.half + 46, e.off) * 0.7; var kind = -1
+            let wood = noise(px / 38, pz / 38, wild + 40) + smooth(spec.half + 6, spec.half + 46, e.off) * 0.7; var kind = -1
             switch theme {
-            case .park: if a < clamp(0.30 + wood * 0.85, 0.05, 0.92) * spec.trees { kind = noise(px / 50, pz / 50, salt + 41) + (b - 0.5) * 0.5 > 0 ? 0 : 1 } else if a > 0.95 { kind = 4 }
+            case .park: if a < clamp(0.30 + wood * 0.85, 0.05, 0.92) * spec.trees { kind = noise(px / 50, pz / 50, wild + 41) + (b - 0.5) * 0.5 > 0 ? 0 : 1 } else if a > 0.95 { kind = 4 }
             case .desert: if e.off > spec.half + 8 { if a < 0.075 { kind = 3 } else if a < 0.36 { kind = 4 } else if a < 0.42 { kind = 5 } }
             case .islands: if a < 0.20 + wood * 0.25 { kind = 2 } else if a < 0.42 + wood * 0.2 { kind = 4 }
             case .links: break
@@ -241,24 +241,31 @@ public final class Hole {
         func fly(_ c: Int, _ a: Double, _ s: Shape) -> (path: [V3], end: V3, hits: Bool, ok: Bool) {
             var f = Flight(at: tee), P: [V3] = [], n = 0, hits = false; f.hit(Shot(club: c, heading: a + s.push, curve: s.curve), on: .tee)
             while f.state.moving && n < 4000 { f.step(self); n += 1; if n % 6 == 0 { P.append(f.p) }; for e in f.events where e == .leaves || e == .wood { hits = true } }; return (P, f.p, hits, f.state != .water && f.state != .out) }
-        for other in [want, Shape(back: -want.back, through: -want.through)] { for c in 0..<5 { for reach in [30.0, 48] {
+        // A wall of pines, a few giant broad trees, a wild wood, a slanting row or two groves one behind the other: whichever is this hole's own, if it works here.
+        let own = wild / 7 % 5; for kind in [own, (own + 2) % 5, (own + 3) % 5] { for other in [want, Shape(back: -want.back, through: -want.through)] { for c in 0..<5 { for reach in [30.0, 48] {
             trees = []; sort(); var a = 0.0, t = V3(); let first = fly(c, 0, other), d = flat(tee, first.end); guard first.path.count > 20, d < length - 32 else { continue }
             t = point(at: d); a = heading(from: tee, to: t); for _ in 0..<2 { let e = fly(c, a, other).end; a += heading(from: tee, to: t) - heading(from: tee, to: e) }
             let curve = fly(c, a, other), e = curve.end, far = flat(tee, e); guard curve.ok, edges(e.x, e.z).fair < 3, surface(e.x, e.z) != .sand, far > 90 else { continue }
             let u = V2(e.x - tee.x, e.z - tee.z) / far, r = V2(-u.y, u.x); func spot(_ p: V3) -> (along: Double, side: Double) { let q = V2(p.x - tee.x, p.z - tee.z); return (q.x * u.x + q.y * u.y, q.x * r.x + q.y * r.y) }
             let S = curve.path.map(spot), top = S.max { abs($0.side) < abs($1.side) }!, open = top.side < 0 ? -1.0 : 1, wide = abs(top.side), straight = fly(c, heading(from: tee, to: e), Shape()).path
             func ground(_ along: Double, _ side: Double) -> V3 { let q = V2(tee.x, tee.z) + u * along + r * side; return on(q.x, q.y) }
-            let over = (straight.min { abs(spot($0).along - top.along) < abs(spot($1).along - top.along) }?.y ?? 20) - ground(top.along, 0).y, size = clamp((over + 4) / 13.4, 1.6, 3.0), inner = wide - 9.5 - 2.3 * size; guard inner > 3 else { continue }
-            var r0 = RNG(salt &+ 501), new: [Tree] = []; func grow(_ along: Double, _ side: Double, _ k: Double) { let p = ground(along, side), g = edges(p.x, p.z); guard inside(p.x, p.z), p.y > water + 0.4, g.green > 8, g.bunker > 1.5, g.tee > 8 else { return }; new.append(Tree(x: p.x, y: p.y - 0.1, z: p.z, size: k, kind: 0, turn: r0.next(0, 2 * .pi), tint: r0.next())) }
-            for row in 0..<3 { for side in stride(from: inner - Double(row % 2) * 2.5, through: -reach, by: -size * 2.9) { grow(top.along - 6 + Double(row) * 6 + r0.next(-1, 1), side * open, size * r0.next(0.94, 1.08)) } }
+            let over = (straight.min { abs(spot($0).along - top.along) < abs(spot($1).along - top.along) }?.y ?? 20) - ground(top.along, 0).y, broad = kind == 1, size = clamp((over + 4) / (broad ? 10 : 13.4), 1.6, broad ? 3.4 : 3.0), inner = wide - 9.5 - (broad ? 3.4 : 2.3) * size; guard inner > 3 else { continue }
+            var r0 = RNG(wild &+ 501), new: [Tree] = []; func grow(_ along: Double, _ side: Double, _ k: Double, _ what: Int = 0) { let p = ground(along, side), g = edges(p.x, p.z); guard inside(p.x, p.z), p.y > water + 0.4, g.green > 8, g.bunker > 1.5, g.tee > 8 else { return }; new.append(Tree(x: p.x, y: p.y - 0.1, z: p.z, size: k, kind: what, turn: r0.next(0, 2 * .pi), tint: r0.next())) }
+            switch kind {
+            case 1: for row in 0..<2 { for side in stride(from: inner - Double(row) * size * 2.4, through: -reach, by: -size * 4.8) { grow(top.along - size * 2 + Double(row) * size * 4 + r0.next(-2, 2), side * open, size * r0.next(0.92, 1.1), 1) } }
+            case 2: for _ in 0..<Int((inner + reach) * 0.95) { let k = r0.next(); grow(top.along + r0.next(-17, 17), r0.next(-reach, inner) * open, size * (k < 0.3 ? r0.next(1.05, 1.25) : r0.next(0.75, 1.1)), k < 0.3 ? 1 : 0) }
+            case 3: for row in 0..<2 { for side in stride(from: inner - Double(row) * 2.5, through: -reach, by: -size * 2.5) { grow(top.along - 14 + (inner - side) * 0.55 + Double(row) * 7 + r0.next(-0.8, 0.8), side * open, size * r0.next(0.98, 1.12)) } }
+            case 4: for (n, side) in stride(from: inner, through: -reach, by: -size * 2.6).enumerated() { let back = n / 4 % 2 == 1; for row in 0..<2 { grow(top.along + (back ? 16 : -16) + Double(row) * 7 + r0.next(-1.5, 1.5), side * open, size * r0.next(0.98, 1.14), row == 1 && n % 3 == 0 ? 1 : 0) } }
+            default: for row in 0..<3 { for side in stride(from: inner - Double(row % 2) * 2.5, through: -reach, by: -size * 2.9) { grow(top.along - 6 + Double(row) * 6 + r0.next(-1, 1), side * open, size * r0.next(0.94, 1.08)) } }
+            }
             // Whoever goes straight past the open side ends up in here.
-            for along in stride(from: far * 0.84, through: far * 1.10, by: 7) { for side in stride(from: 25.0, through: 50, by: 7) { grow(along + r0.next(-2, 2), (side + r0.next(-2, 2)) * open, r0.next(1.0, 1.4)) } }
-            let whole = curve.path; func clear(_ t: Tree, _ room: Double) -> Bool { !whole.contains { p in p.y - t.y < t.tall + 2 && hypot(p.x - t.x, p.z - t.z) < 2.6 * t.size + room } }
+            for along in stride(from: far * 0.84, through: far * 1.10, by: 7) { for side in stride(from: 25.0, through: 50, by: 7) { grow(along + r0.next(-2, 2), (side + r0.next(-2, 2)) * open, r0.next(1.0, 1.4), theme == .islands ? 2 : r0.next() < 0.5 ? 1 : 0) } }
+            let whole = curve.path; func clear(_ t: Tree, _ room: Double) -> Bool { !whole.contains { p in p.y - t.y < t.tall + 2 && hypot(p.x - t.x, p.z - t.z) < max(2.6 * t.size, t.leaf.wide) + room } }
             trees = before.filter { $0.kind > 3 || clear($0, 4) } + new.filter { clear($0, 1.5) }; sort()
             let safe = [-0.045, -0.02, 0, 0.02, 0.045].allSatisfy { let f = fly(c, a + $0, other); return !f.hits && f.ok }, aim = heading(from: tee, to: e)
             let easy = (-18...18).contains { k in let f = fly(c, aim + Double(k) * 0.011, Shape()); return !f.hits && f.ok && edges(f.end.x, f.end.z).fair < 1 && flat(tee, f.end) > far * 0.8 }
             if safe && !easy { gate = Gate(shape: other, club: c, heading: a, target: e); return }
-        } } }
+        } } } }
         trees = before; sort()
     }
     func treesNear(_ x: Double, _ z: Double) -> [Int] { buckets[Int((z - z0) / 8) * 1000 + Int((x - x0) / 8)] ?? [] }

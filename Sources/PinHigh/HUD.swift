@@ -42,23 +42,23 @@ final class HUD: NSView {
         tip.isHidden = hint.isEmpty; if !hint.isEmpty { let w = CGFloat(hint.count) * 8.6 + 48; tip.show(hint, CGRect(x: (W - w) / 2, y: 26, width: w, height: 38)) { r in plate(r, 19); text(hint, CGPoint(x: r.midX, y: r.midY - 10), 16, .semibold, align: 0.5) } }
     }
     private func match(_ g: Game) -> Match { g.match }
-    enum Knob { case close, less, more, power(Double), done, full }
+    enum Knob { case close, less, more, power(Double), done, full, flag }
     private var knobs: [(r: CGRect, k: Int)] = []
     /// Aiming: a big button that says how to pick the spot. Picking: the power, a close-up of the spot, and done.
     private func powerDial(_ g: Game, _ W: CGFloat) {
         let ready = g.phase == .aim && !g.botTurn && g.tracker.phase == .ready; pick.isHidden = !ready || choosing; dial.isHidden = !g.planning
         if !pick.isHidden { let set = g.want != nil, s = set ? "\(Int((g.wantPower * 100).rounded()))% power set.  Click to change" : "Click: pick where it lands", w: CGFloat = 300; pick.show(s, CGRect(x: (W - w) / 2, y: 74, width: w, height: 44)) { r in plate(r, 12, gold); text(s, CGPoint(x: r.midX, y: r.midY - 11), 17, .bold, .black, align: 0.5, most: r.width - 24) } }
         guard g.planning else { knobs = []; return }
-        let w = max(420, min(620, W - 640)), x = max(298, (W - w) / 2), box = CGRect(x: x, y: 74, width: w, height: g.putting ? 78 : 116), bar = CGRect(x: 214, y: 8, width: w - 214 - 172, height: 62)
-        let rs = [CGRect(x: 10, y: 10, width: 134, height: 58), CGRect(x: 154, y: 10, width: 48, height: 58), CGRect(x: w - 160, y: 10, width: 48, height: 58), bar, CGRect(x: w - 102, y: 10, width: 92, height: 58)] + (g.putting ? [] : [CGRect(x: 10, y: 76, width: w - 20, height: 30)]); knobs = rs.enumerated().map { ($1.offsetBy(dx: x, dy: 74), $0) }
+        let w = max(420, min(620, W - 640)), x = max(298, (W - w) / 2), box = CGRect(x: x, y: 74, width: w, height: 116), bar = CGRect(x: 214, y: 8, width: w - 214 - 172, height: 62)
+        let rs = [CGRect(x: 10, y: 10, width: 134, height: 58), CGRect(x: 154, y: 10, width: 48, height: 58), CGRect(x: w - 160, y: 10, width: 48, height: 58), bar, CGRect(x: w - 102, y: 10, width: 92, height: 58)] + (g.putting ? [.zero, CGRect(x: 10, y: 76, width: w - 20, height: 30)] : [CGRect(x: 10, y: 76, width: w / 2 - 15, height: 30), CGRect(x: w / 2 + 5, y: 76, width: w / 2 - 15, height: 30)]); knobs = rs.enumerated().map { ($1.offsetBy(dx: x, dy: 74), $0) }
         let over = mouse.flatMap { m in knobs.first { $0.r.contains(m) }?.k } ?? -1, p = g.wantPower, near = g.closeUp, far = g.putting ? feet(g.want ?? 0) : String(format: "%.1f yd", (g.want ?? 0) / yard)
-        dial.show("\(g.putting) \(g.showFull) \(Int(p * 200)) \(near) \(over) \(far)", box) { r in
+        dial.show("\(g.putting) \(g.showFlag) \(g.showFull) \(Int(p * 200)) \(near) \(over) \(far)", box) { r in
             plate(r, 14, night.withAlphaComponent(0.9)); func key(_ i: Int, _ s: String, _ size: CGFloat, _ on: Bool) { plate(rs[i], 9, on ? gold : NSColor(white: 1, alpha: over == i ? 0.34 : 0.16)); text(s, CGPoint(x: rs[i].midX, y: rs[i].midY - size * 0.62), size, .bold, on ? .black : .white, align: 0.5) }
-            key(0, near ? "Zoom out  Z" : "Close up  Z", 16, near); key(1, "−", 28, false); key(2, "+", 28, false); key(4, "Done", 18, true); if rs.count > 5 { key(5, g.showFull ? "Hide the 100% line  H" : "Show the 100% line  H", 15, false) }
+            key(0, near ? "Zoom out  Z" : "Close up  Z", 16, near); key(1, "−", 28, false); key(2, "+", 28, false); key(4, "Done", 18, true); key(6, g.showFlag ? "Take the flag out  G" : "Put the flag back  G", 15, false); if !g.putting { key(5, g.showFull ? "Hide the 100% line  H" : "Show the 100% line  H", 15, false) }
             text("\(Int((p * 100).rounded()))%", CGPoint(x: bar.minX, y: 38), 22, .black, gold); text(far, CGPoint(x: bar.maxX, y: 41), 17, .bold, align: 1); let t = CGRect(x: bar.minX, y: 20, width: bar.width, height: 10); plate(t, 5, NSColor(white: 1, alpha: 0.25)); plate(CGRect(x: t.minX, y: t.minY, width: max(10, t.width * CGFloat(p)), height: 10), 5, gold); dot(CGPoint(x: t.minX + t.width * CGFloat(p), y: t.midY), 9, .white) }
     }
     /// What the pointer is on in the power panel.
-    func knob(_ p: CGPoint) -> Knob? { guard !dial.isHidden, let q = knobs.first(where: { $0.r.contains(p) }) else { return nil }; return [.close, .less, .more, .power(Double((p.x - q.r.minX) / q.r.width)), .done, .full][q.k] }
+    func knob(_ p: CGPoint) -> Knob? { guard !dial.isHidden, let q = knobs.first(where: { $0.r.contains(p) }) else { return nil }; return [.close, .less, .more, .power(Double((p.x - q.r.minX) / q.r.width)), .done, .full, .flag][q.k] }
 
     private func holePlaque(_ g: Game, _ m: Match, _ h: Hole, _ H: CGFloat) {
         let rows = m.players.indices.map { i -> (String, F3, String, String, Bool, Bool) in let t = m.turns[i]; let score = m.setup.mode == .speed && !t.done ? Match.time(m.points(i) + Int(t.clock) + t.strokes * 10) : m.tally(i) ?? m.total(i)
@@ -111,7 +111,7 @@ final class HUD: NSView {
     }
     /// Every club in the bag, always in sight while aiming. C or a two-finger click frees the pointer to pick one, or one of its shots.
     private func bagList(_ g: Game, _ H: CGFloat) {
-        clubs.isHidden = g.phase != .aim || g.botTurn || (g.tracker.phase != .ready && !choosing); if clubs.isHidden { spots = []; return }
+        clubs.isHidden = g.phase != .aim || g.botTurn || g.closeUp || (g.tracker.phase != .ready && !choosing); if clubs.isHidden { spots = []; return }
         let open = choosing, list = g.bag, y0: CGFloat = 206, room = plaque.frame.minY - 12 - y0 - 34, rh = min(room / CGFloat(list.count), open ? 36 : 27), w: CGFloat = open ? 262 : 172, h = rh * CGFloat(list.count) + 34, shots = Style.of(g.club), sw: CGFloat = 250, sh: CGFloat = 52, W2 = open && !g.putting ? w + 12 + sw : w, tall = max(h, open ? sh * CGFloat(shots.count) + 40 : 0), me = CGPoint(x: (mouse?.x ?? -999) - 24, y: (mouse?.y ?? -999) - y0)
         var hot: [(CGRect, Int?, Style?)] = []; for (i, c) in list.enumerated() { hot.append((CGRect(x: 6, y: h - 34 - CGFloat(i + 1) * rh, width: w - 12, height: rh), c, nil)) }; if W2 > w { for (i, q) in shots.enumerated() { hot.append((CGRect(x: w + 18, y: sh * CGFloat(shots.count - 1 - i) + 6, width: sw - 12, height: sh - 4), nil, q)) } }
         spots = hot.map { ($0.0.offsetBy(dx: 24, dy: y0), $0.1, $0.2) }; let over = open ? hot.firstIndex { $0.0.contains(me) } : nil, now = g.club, style = g.style, share = g.share

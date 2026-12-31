@@ -32,18 +32,20 @@ public struct Site { let hole: RealHole, land: Land, sea: Bool, trees: Double, b
 
 /// Real golf is harder than a swing on a trackpad, so the long holes turn a bit more than the real ones do. A par 4 over 500 yards is hard enough as it is.
 struct Bend {
-    var size = 0.0, long = 1.0, twice = false
+    var size = 0.0, long = 1.0, twice = false, start = 0.35
     init() {}
     init(_ h: RealHole) {
         guard h.par > 3, let e = h.path.last, e[1] > 200, h.par > 4 || e[1] < 455 else { return }; long = e[1]; let mid = h.path.map { $0[0] }, wide = mid.max()! - mid.min()!, salt = h.name.unicodeScalars.reduce(Int(e[1])) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
         // A hole that turns already turns further the same way. A straight one gets a turn, a long straight one gets two.
-        if wide > long * 0.12 { size = (e[0] + mid.min()! + mid.max()! >= 0 ? 1 : -1) * long * 0.09 } else { twice = h.par == 5; size = (salt % 2 == 0 ? 1 : -1) * long * (twice ? 0.12 : 0.18) }
-        if long > 560 { size *= 0.4 }      // long enough already
+        if wide > long * 0.12 { size = (e[0] + mid.min()! + mid.max()! >= 0 ? 1 : -1) * long * 0.09 } else { twice = h.par == 5 || salt % 5 == 0; size = (salt % 2 == 0 ? 1 : -1) * long * (twice ? 0.12 : 0.18) }
+        // No two alike: some turn early and some late, some a lot and some a little.
+        start = (twice ? 0.12 : 0.18) + (twice ? 0.18 : 0.34) * Double(salt / 3 % 97) / 96; size *= 0.6 + 0.75 * Double(salt / 293 % 89) / 88
+        let most = long * (long > 560 ? 0.045 : long > 510 ? 0.075 : 0.22); size = clamp(size, -most, most)      // long enough already
     }
     /// How far aside the ground is at a place down the hole.
     func at(_ f: Double) -> Double {
-        guard size != 0 else { return 0 }; if twice { let t = clamp((f / long - 0.22) / 0.78, 0, 1); return size * sin(t * 2 * .pi) * (1 - 0.25 * t) }
-        let t = clamp((f / long - 0.35) / 0.75, 0, 1); return size * t * t * (2 - t)
+        guard size != 0 else { return 0 }; if twice { let t = clamp((f / long - start) / (1 - start), 0, 1); return size * sin(t * 2 * .pi) * (1 - 0.25 * t) }
+        let t = clamp((f / long - start) / (1.1 - start), 0, 1); return size * t * t * (2 - t)
     }
 }
 

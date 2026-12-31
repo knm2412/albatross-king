@@ -70,6 +70,8 @@ public struct Flight {
     public var wind = V3()
     /// Flies as if there were no trees, for planning where a shot is meant to land.
     public var clear = false
+    /// The flag has been taken out, so there is nothing in the hole to hit.
+    public var bare = false
     public init(at p: V3) { self.p = p; from = p; dry = p }
 
     public mutating func hit(_ s: Shot, on lie: Surface, slope: V2 = V2()) {
@@ -111,7 +113,7 @@ public struct Flight {
         let up = clamp((p.y - h.height(p.x, p.z)) / 18, 0.25, 1); v += Flight.push(v, wind * up, back, tilt) * dt; let was = p; p += v * dt; back *= 1 - dt / 22
         hitTrees(h, was)
         let off = hypot(p.x - h.pin.x, p.z - h.pin.z)
-        if off < 0.05 + v.len * dt * 0.5 && off < 0.16 && p.y < h.pin.y + 2.2 && p.y > h.pin.y + 0.1 && !lipped { lipped = true; events.append(.pin); let k = (hash(Int(p.x * 1e4), Int(p.z * 1e4)) - 0.5) * 2; v = V3(-v.x * 0.10 + v.z * 0.06 * k, v.y * 0.3, -v.z * 0.10 - v.x * 0.06 * k); back *= 0.2 }
+        if !bare, off < 0.05 + v.len * dt * 0.5, off < 0.16 && p.y < h.pin.y + 2.2 && p.y > h.pin.y + 0.1 && !lipped { lipped = true; events.append(.pin); let k = (hash(Int(p.x * 1e4), Int(p.z * 1e4)) - 0.5) * 2; v = V3(-v.x * 0.10 + v.z * 0.06 * k, v.y * 0.3, -v.z * 0.10 - v.x * 0.06 * k); back *= 0.2 }
         let g = h.height(p.x, p.z); guard p.y <= g, g >= h.water else { return }
         p.y = g; if landedAt == nil { landedAt = p }
         let kind = h.surface(p.x, p.z), n = h.normal(p.x, p.z), into = v.x * n.x + v.y * n.y + v.z * n.z
