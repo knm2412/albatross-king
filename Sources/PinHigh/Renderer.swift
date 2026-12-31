@@ -63,7 +63,7 @@ final class Stage {
 /// What to draw this frame, besides the hole.
 struct Frame {
     var camera = Camera(), time: Float = 0, wind = F3(), grid: Float = 0
-    var balls: [(p: F3, c: F3)] = [], club: (kind: Int, look: Int, m: float4x4)?, lines: [Vert] = [], focus = F3(), blades = true, flag = true
+    var balls: [(p: F3, c: F3)] = [], club: (kind: Int, look: Int, m: float4x4)?, lines: [Vert] = [], focus = F3(), blades = true, flag = true, cloth = 0
 }
 
 final class Renderer {
@@ -91,6 +91,8 @@ final class Renderer {
         spare = (0..<3).map { _ in d.makeBuffer(length: 6 << 20, options: .storageModeShared)! }
     }
 
+    private var cloths: [Int: MTLTexture] = [:]
+    private func cloth(_ i: Int) -> MTLTexture { if let t = cloths[i] { return t }; let t = Flags.texture(i, device, queue); cloths[i] = t; return t }
     /// Puts a hole on screen, and draws the shadows of everything on it that stands still.
     func show(_ s: Stage) {
         if s.shadow == nil {
@@ -130,7 +132,7 @@ final class Renderer {
             for (i, b) in f.balls.enumerated() where simd_distance(b.p, f.focus) < 3 { thing(gear["ball"]!, balls[i]) }; if let k = f.club { thing(club(k.kind, k.look), k.m) }; e.endEncoding()
         }
         let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = T.color; p.colorAttachments[0].resolveTexture = T.hdr; p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .multisampleResolve; p.depthAttachment.texture = T.depth; p.depthAttachment.loadAction = .clear; p.depthAttachment.clearDepth = 0; p.depthAttachment.resolveTexture = T.far; p.depthAttachment.depthResolveFilter = .sample0; p.depthAttachment.storeAction = .multisampleResolve
-        let e = c.makeRenderCommandEncoder(descriptor: p)!; e.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 2); e.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 2); e.setFragmentTexture(noise, index: 0); e.setFragmentTexture(s.shadow, index: 3); e.setFragmentTexture(small, index: 4); e.setDepthStencilState(near)
+        let e = c.makeRenderCommandEncoder(descriptor: p)!; e.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 2); e.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 2); e.setFragmentTexture(noise, index: 0); e.setFragmentTexture(s.shadow, index: 3); e.setFragmentTexture(small, index: 4); e.setFragmentTexture(cloth(f.cloth), index: 5); e.setDepthStencilState(near)
         // Leave out what is behind the camera or off to the side.
         let sideX = normalize(right - fwd * tx) , sideY = normalize(-right - fwd * tx); func seen(_ p: F3, _ r: Float) -> Bool { let q = p - cam.eye; return dot(q, fwd) > -r && dot(q, sideX) < r && dot(q, sideY) < r }
         func thing(_ g: (MTLBuffer, Int), _ m: float4x4) { var m = m; e.setVertexBytes(&m, length: 64, index: 1); e.setVertexBuffer(g.0, offset: 0, index: 0); e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: g.1) }

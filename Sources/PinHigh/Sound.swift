@@ -1,7 +1,7 @@
 import AVFoundation
 import GolfCore
 
-/// Bounces, splashes and the crowd are made in code when the game starts. The birds, the swing and the club on the ball are real recordings (see README), in Resources/air.
+/// Bounces and splashes are made in code when the game starts. The birds, the crowd, the swing and the club on the ball are real recordings (see README), in Resources/air.
 final class Sound {
     enum Clip: String, CaseIterable { case woodPerfect, woodGood, woodLeft, woodRight, ironPerfect, ironGood, ironLeft, ironRight, putt, swing, bounce, sand, splash, cup, leaves, wood, pin, tick, click, cheer, big, aww }
     /// The sound of a hit: pushed left is a dull thud, pushed right a thin click, and straight at the right power a clean crack.
@@ -25,8 +25,9 @@ final class Sound {
     private final class Layer { let node = AVAudioPlayerNode(); var has: String?, loading: String?, level = 0.0 }
     static let stereo = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
     static let folder = Bundle.main.url(forResource: "air", withExtension: nil) ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Resources/air")
-    /// Every frame. far: in a menu, where the birds sit further back.
-    func step(_ dt: Double, far: Bool) { guard ready, engine.isRunning else { return }; ease(bed, "birds", far ? 0.09 : 0.2, dt) }
+    /// Every frame. A few birds far off for a while, then a long quiet. far: in a menu, where they sit further back.
+    func step(_ dt: Double, far: Bool) { guard ready, engine.isRunning else { return }; hour += dt; let sing = hour.truncatingRemainder(dividingBy: 48) < 13; ease(bed, "birds", sing ? (far ? 0.03 : 0.07) : 0, dt) }
+    private var hour = 0.0
     private func ease(_ l: Layer, _ name: String, _ to: Double, _ dt: Double) {
         let right = l.has == name; l.level += ((right ? to : 0) - l.level) * (1 - exp(-dt * (right ? 1.1 : 4))); l.node.volume = Float(l.level)
         guard !right, l.level < 0.004, l.loading != name else { return }; l.loading = name; l.has = nil; l.node.stop()
@@ -54,7 +55,7 @@ final class Sound {
         func fill(_ sec: Double, _ f: (Double) -> Double) -> [Float] { (0..<Int(sec * rate)).map { let t = Double($0) / rate; return Float(tanh(f(t)) * min(1, (sec - t) * 60)) } }
         func w() -> Double { r.next(-1, 1) }
         switch c {
-        case .woodPerfect, .woodGood, .woodLeft, .woodRight, .ironPerfect, .ironGood, .ironLeft, .ironRight, .putt, .swing: NSLog("No recording: \(c.rawValue)"); return [0, 0]
+        case .woodPerfect, .woodGood, .woodLeft, .woodRight, .ironPerfect, .ironGood, .ironLeft, .ironRight, .putt, .swing, .cheer, .big: NSLog("No recording: \(c.rawValue)"); return [0, 0]
         case .bounce: return fill(0.2) { t in sin(tau * (95 * t + 1.2 * (1 - exp(-t * 60)))) * exp(-t * 32) * 0.9 + a.step(w(), 700) * exp(-t * 45) * 1.2 }
         case .sand: return fill(0.35) { t in let n = w(); return (a.step(n, 3800) - b.step(n, 500)) * exp(-t * 15) * 1.1 + sin(tau * 80 * t) * exp(-t * 40) * 0.5 }
         case .splash: return fill(1.1) { t in let n = w(), k = min(t * 40, 1); var y = (a.step(n, 2600) - b.step(n, 300)) * k * exp(-t * 5) * 1.2; for (at, hz) in [(0.12, 420.0), (0.22, 610), (0.31, 380), (0.45, 720), (0.6, 540)] where t > at { let q = t - at; y += sin(tau * (hz * q + hz * 3 * q * q)) * exp(-q * 34) * 0.28 }; return y }
@@ -64,11 +65,6 @@ final class Sound {
         case .pin: return fill(0.7) { t in (sin(tau * 1130 * t) * 0.5 + sin(tau * 2710 * t) * 0.3 + sin(tau * 4100 * t) * 0.15) * exp(-t * 9) * 0.6 }
         case .tick: return fill(0.03) { t in sin(tau * 2100 * t) * exp(-t * 220) * 0.16 }
         case .click: return fill(0.09) { t in sin(tau * 880 * t) * exp(-t * 60) * 0.22 + sin(tau * 1320 * t) * exp(-t * 80) * 0.14 }
-        case .cheer, .big:       // a crowd: hundreds of claps, and for the big moments voices as well
-            let sec = c == .big ? 3.4 : 1.9, n = Int(sec * rate); var y = [Double](repeating: 0, count: n); let claps = c == .big ? 620 : 210
-            for _ in 0..<claps { let at = r.next(0, 1), k = Int(at * at * 0.15 * rate + at * (sec - 0.25) * rate), g = r.next(0.04, 0.16) * (1 - 0.75 * at), hz = r.next(900, 2100); var l = Low(), h = Low(); for i in 0..<900 where k + i < n { let x = w(); y[k + i] += (l.step(x, hz * 1.6) - h.step(x, hz * 0.6)) * g * exp(-Double(i) / 160) * 3 } }
-            if c == .big { for _ in 0..<26 { let f = r.next(170, 420), at = r.next(0, 0.35), long = r.next(1.2, 2.6), up = r.next(1.1, 1.5), g = r.next(0.010, 0.022); var ph = r.next(0, 6), l = Low(); for i in 0..<Int(long * rate) { let t = Double(i) / rate, k = Int(at * rate) + i; guard k < n else { break }; ph += tau * f * (1 + (up - 1) * smooth(0, 0.35, t) - 0.12 * t / long) * (1 + 0.012 * sin(t * 34)) / rate; let v = l.step(sin(ph) + 0.6 * sin(2 * ph) + 0.5 * sin(3 * ph) + 0.35 * sin(4 * ph) + 0.25 * sin(5 * ph), 1500); y[k] += v * g * sin(min(t / long, 1) * .pi) * 2.2 } } }
-            return y.enumerated().map { Float(tanh($1) * min(1, Double(n - $0) / rate * 2)) }
         case .aww:
             let n = Int(1.2 * rate); var y = [Double](repeating: 0, count: n); for _ in 0..<18 { let f = r.next(140, 330), at = r.next(0, 0.12); var ph = r.next(0, 6), l = Low(); for i in 0..<Int(1.0 * rate) { let t = Double(i) / rate, k = Int(at * rate) + i; guard k < n else { break }; ph += tau * f * (1 - 0.22 * t) / rate; y[k] += l.step(sin(ph) + 0.5 * sin(2 * ph) + 0.3 * sin(3 * ph), 800) * 0.035 * sin(t * .pi) } }; return y.map { Float(tanh($0)) }
         }

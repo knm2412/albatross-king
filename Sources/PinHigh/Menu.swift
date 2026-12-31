@@ -2,14 +2,14 @@ import AppKit
 import simd
 import GolfCore
 
-enum Page: Int, CaseIterable { case here, near, shop, how, settings, quit
-    var title: String { ["This Mac", "Play Online", "Shop", "How to Play", "Settings", "Quit"][rawValue] }
-    var side: String { ["1 to 4 players", "Join code", "New clubs daily", "", "", ""][rawValue] }
-    var color: NSColor { let all: [(CGFloat, CGFloat, CGFloat)] = [(0.10, 0.58, 0.28), (0.10, 0.45, 0.80), (0.80, 0.24, 0.42), (0.86, 0.52, 0.04), (0.45, 0.30, 0.80), (0.72, 0.12, 0.14)], c = all[rawValue]; return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1) } }
-enum Hit { case page(Page), slot(Int), tint(Int), drop(Int), course(Int), mode(Mode), count(Int), tee, me, meTint, host, join(Int), code, joinCode, copyCode, leave, start, toggle(Int), resume, quitRound, again, home, bot, level(Int), buy(Int), wear(Int), swap(Int) }
+enum Page: Int, CaseIterable { case here, near, shop, scores, how, settings, quit
+    var title: String { ["This Mac", "Play Online", "Shop", "Scorecards", "How to Play", "Settings", "Quit"][rawValue] }
+    var side: String { ["1 to 4 players", "Join code", "New clubs daily", "Past rounds", "", "", ""][rawValue] }
+    var color: NSColor { let all: [(CGFloat, CGFloat, CGFloat)] = [(0.10, 0.58, 0.28), (0.10, 0.45, 0.80), (0.80, 0.24, 0.42), (0.05, 0.56, 0.56), (0.86, 0.52, 0.04), (0.45, 0.30, 0.80), (0.72, 0.12, 0.14)], c = all[rawValue]; return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1) } }
+enum Hit { case page(Page), slot(Int), tint(Int), drop(Int), course(Int), mode(Mode), count(Int), tee, me, meTint, host, join(Int), code, joinCode, copyCode, leave, start, toggle(Int), resume, quitRound, again, home, bot, level(Int), buy(Int), wear(Int), swap(Int), flag(Int), round(Int) }
 
 /// What the menu shows and changes. Kept between launches.
-struct Prefs: Codable { var names = ["Player 1"], colors = [0], me = "", tint = 0, setup = Setup(), sound = true, taps = true, grid = true, ring = true, best: [Int: Int] = [:], bots: [Int]?, coins: Int?, owned: [Int]?, worn: [Int]?        // owned and worn: clubs from the shop. bots: how good each player's bot is, or -1 for a person
+struct Prefs: Codable { var names = ["Player 1"], colors = [0], me = "", tint = 0, setup = Setup(), sound = true, taps = true, grid = true, ring = true, best: [Int: Int] = [:], bots: [Int]?, coins: Int?, owned: [Int]?, worn: [Int]?, flag: Int?, noLine: Bool?, tops: [String: Int]?, rounds: [Round]?        // owned and worn: clubs from the shop. bots: how good each player's bot is, or -1 for a person
     func bot(_ i: Int) -> Int? { bots.flatMap { $0.indices.contains(i) && $0[i] >= 0 ? $0[i] : nil } }
     /// Everybody starts with enough for one common club.
     var purse: Int { get { coins ?? 200 } set { coins = max(newValue, 0) } }
@@ -30,7 +30,7 @@ struct Prefs: Codable { var names = ["Player 1"], colors = [0], me = "", tint = 
 /// Buttons fill with paint that runs down from their top edge.
 final class MenuView: NSView {
     enum Look { case menu, pause, end }
-    var prefs = Prefs(), page = Page.here, look = Look.menu, link: Link?, code = "", copied = false, note: (String, Double)?, host = true, onHit: ((Hit) -> Void)?, moved: (() -> Void)?
+    var prefs = Prefs(), page = Page.here, shown = 0, look = Look.menu, link: Link?, code = "", copied = false, note: (String, Double)?, host = true, onHit: ((Hit) -> Void)?, moved: (() -> Void)?
     private var heat: [String: CGFloat] = [:], hits: [(r: CGRect, id: String, hit: Hit)] = [], focus: String?, mouse: CGPoint?, last = 0.0, minute = 0; private(set) var typing: Int?      // a slot, 9 for the name used with others, or 8 for a join code
     override func hitTest(_ p: NSPoint) -> NSView? { nil }
 
@@ -76,7 +76,7 @@ final class MenuView: NSView {
         for (n, p) in Page.allCases.enumerated() { let r = CGRect(x: 56, y: H - 178 - CGFloat(n + 1) * 64, width: 268, height: 56), id = "\(Hit.page(p))"; option(r, id, .page(p), p.color, on: page == p); text(p.title, CGPoint(x: r.minX + 20 + 8 * (heat[id] ?? 0), y: r.midY - 14), 22, .bold); if !p.side.isEmpty { text(p.side, CGPoint(x: r.maxX - 14, y: r.midY - 8), 12, .semibold, NSColor(white: 1, alpha: 0.85), align: 1) } }
         if let n = note { let w = CGFloat(n.0.count) * 8.4 + 44, r = CGRect(x: max((W - w) / 2, 20), y: 22, width: w, height: 40); plate(r, 20, NSColor(srgbRed: 0.72, green: 0.16, blue: 0.12, alpha: 0.95)); text(n.0, CGPoint(x: r.midX, y: r.midY - 10), 16, .bold, align: 0.5, most: w - 20) }
         let a = CGRect(x: 372, y: 56, width: min(W - 372 - 56, 1080), height: H - 56 - 60)
-        switch page { case .here: here(a); case .near: near(a); case .shop: shop(a); case .how: how(a); case .settings: settings(a); case .quit: break }
+        switch page { case .here: here(a); case .near: near(a); case .shop: shop(a); case .scores: scores(a); case .how: how(a); case .settings: settings(a); case .quit: break }
     }
     private func logo(_ p: CGPoint, _ s: CGFloat) {
         // Two lines, and the "i" of King is a putter standing on its head, with a ball for the dot.
@@ -94,7 +94,7 @@ final class MenuView: NSView {
         func about(_ t: String, _ x: CGFloat, _ y: CGFloat) { text(t, CGPoint(x: x, y: y + 3), 14, .semibold, gold, most: a.maxX - x) }
         let every = Course.all, all = Array(every.indices), cols = 8, rows = (all.count + cols - 1) / cols, gap: CGFloat = 9, modes = Mode.shown, mc = 4, mr = (modes.count + mc - 1) / mc, foot: CGFloat = 58
         let room = top - 34 - a.minY - foot - 14 - (CGFloat(mr) * 47 + 40), w = (a.width - gap * CGFloat(cols - 1)) / CGFloat(cols), h = min(max(room / CGFloat(rows) - gap, 50), w * 0.72)
-        head("Course", a.minX, top - 24); let look = focus.flatMap { f in all.first { "course\($0)" == f } } ?? s.course, c = every[look]; about("\(Course.levels[c.level - 1]).  \(c.name)\(c.place.isEmpty ? "" : ", \(c.place)").  \(c.about).  \(c.holes.count) holes, par \(c.par)." + (prefs.best[look].map { "  Best \(signed($0))." } ?? ""), a.minX + 88, top - 24)
+        head("Course", a.minX, top - 24); let look = focus.flatMap { f in all.first { "course\($0)" == f } } ?? s.course, c = every[look]; about("\(Course.levels[c.level - 1]).  \(c.name)\(c.place.isEmpty ? "" : ", \(c.place)").  \(c.about).  \(c.holes.count) holes, par \(c.par)." + (prefs.tops?[c.name].map { "  Best \(signed($0))." } ?? ""), a.minX + 88, top - 24)
         for (n, i) in all.enumerated() { let c = every[i], r = CGRect(x: a.minX + CGFloat(n % cols) * (w + gap), y: top - 34 - CGFloat(n / cols + 1) * (h + gap) + gap, width: w, height: h), id = "course\(i)", on = s.course == i, p = NSBezierPath(roundedRect: r, xRadius: 9, yRadius: 9)
             NSGraphicsContext.saveGraphicsState(); p.addClip(); if let g = Cards.of(i) { let k = g.size, z = max(w / k.width, h / k.height); g.draw(in: CGRect(x: r.midX - k.width * z / 2, y: r.midY - k.height * z / 2, width: k.width * z, height: k.height * z), from: .zero, operation: .sourceOver, fraction: on || live ? 1 : 0.55) } else { night.setFill(); r.fill() }
             let b = CGRect(x: r.minX, y: r.minY, width: w, height: 23); night.withAlphaComponent(0.80).setFill(); b.fill(); if let q = heat[id], live { paint(b, NSBezierPath(rect: b), Page.here.color, q) }; NSGraphicsContext.restoreGraphicsState(); if on { gold.setStroke(); let e = NSBezierPath(roundedRect: r.insetBy(dx: 1.5, dy: 1.5), xRadius: 8, yRadius: 8); e.lineWidth = 3; e.stroke() }
@@ -173,7 +173,19 @@ final class MenuView: NSView {
         case "s": let q = CGRect(x: g.x - u * 0.24, y: g.y - u * 0.24, width: u * 0.48, height: u * 0.48); plate(q, 9, NSColor(white: 1, alpha: 0.2)); text("S", CGPoint(x: g.x, y: g.y - u * 0.17), u * 0.28, .black, c, align: 0.5)
         default: dot(g, 8, c); for q in [17, 26] as [CGFloat] { let o = NSBezierPath(ovalIn: CGRect(x: g.x - q, y: g.y - q, width: q * 2, height: q * 2)); o.lineWidth = 2.5; c.withAlphaComponent(q == 17 ? 0.8 : 0.4).setStroke(); o.stroke() } }
     }
+    /// The rounds already played: who has done what, one card in full, and a list to pick from.
+    private func scores(_ a: CGRect) {
+        let all = prefs.played; guard !all.isEmpty else { head("Scorecards", a.minX, a.maxY - 24); text("Every round you finish is kept here, with everybody's score on every hole.", CGPoint(x: a.minX, y: a.maxY - 56), 17, .semibold, NSColor(white: 1, alpha: 0.85), most: a.width); return }
+        let people = Array(prefs.people.prefix(4)), gap: CGFloat = 12, pw = (a.width - gap * 3) / 4; head("Players", a.minX, a.maxY - 24)
+        for (n, p) in people.enumerated() { let r = CGRect(x: a.minX + CGFloat(n) * (pw + gap), y: a.maxY - 116, width: pw, height: 78); plate(r, 12, night.withAlphaComponent(0.74)); dot(CGPoint(x: r.minX + 20, y: r.maxY - 23), 8, ink(tints[p.color % tints.count])); text(p.name, CGPoint(x: r.minX + 38, y: r.maxY - 35), 18, .bold, most: pw - 50)
+            text("\(p.rounds) \(p.rounds == 1 ? "round" : "rounds")" + (p.wins > 0 ? ", \(p.wins) won" : ""), CGPoint(x: r.minX + 14, y: r.minY + 25), 13, .semibold, most: pw - 28); if let b = p.best, let u = p.usual { text("Best \(signed(b)).  Usually \(signed(Int(u.rounded()))) over 18", CGPoint(x: r.minX + 14, y: r.minY + 8), 13, .semibold, gold, most: pw - 28) } }
+        let r = all[min(shown, all.count - 1)], top = a.maxY - 132, z = min(a.width / r.size.width, max(top - a.minY - 170, 120) / r.size.height, 1); r.draw(CGRect(x: a.minX, y: top - r.size.height * z, width: a.width, height: r.size.height * z))
+        let y0 = top - r.size.height * z - 34, rh: CGFloat = 48, fit = max(Int((y0 - 8 - a.minY) / (rh + 8)), 1) * 2, w = (a.width - gap) / 2; head("Rounds", a.minX, y0)
+        for (n, q) in all.prefix(fit).enumerated() { let b = CGRect(x: a.minX + CGFloat(n % 2) * (w + gap), y: y0 - 8 - CGFloat(n / 2 + 1) * (rh + 8) + 8, width: w, height: rh); option(b, "round\(n)", .round(n), Page.scores.color, on: n == min(shown, all.count - 1)); text(q.course, CGPoint(x: b.minX + 14, y: b.midY - 1), 16, .bold, most: w * 0.52); text("\(q.mode), \(q.pars.count) holes, \(q.date.formatted(date: .abbreviated, time: .omitted))", CGPoint(x: b.minX + 14, y: b.midY - 18), 12, .medium, NSColor(white: 1, alpha: 0.7), most: w * 0.52); text(q.lines.prefix(3).map { "\($0.name) \($0.total)" }.joined(separator: "   "), CGPoint(x: b.maxX - 14, y: b.midY - 9), 14, .bold, gold, align: 1, most: w * 0.44) }
+    }
     private func settings(_ a: CGRect) {
+        let fw: CGFloat = 118, fx = a.minX + 452, cols = max(Int((a.maxX - fx + 12) / (fw + 12)), 2); head("Your flag", fx, a.maxY - 24)
+        for (i, n) in Flags.names.enumerated() { let r = CGRect(x: fx + CGFloat(i % cols) * (fw + 12), y: a.maxY - 40 - CGFloat(i / cols + 1) * 124 + 12, width: fw, height: 112); option(r, "flag\(i)", .flag(i), Page.settings.color, on: (prefs.flag ?? 0) == i); NSGraphicsContext.current?.cgContext.draw(Flags.image(i), in: CGRect(x: r.minX + 9, y: r.minY + 32, width: 100, height: 68)); text(n, CGPoint(x: r.midX, y: r.minY + 9), 13, .bold, align: 0.5, most: fw - 10) }
         head("Settings", a.minX, a.maxY - 24); for (i, q) in [("Sound", prefs.sound), ("Trackpad taps", prefs.taps), ("Slope arrows on greens", prefs.grid), ("Landing ring and curve", prefs.ring)].enumerated() { let r = CGRect(x: a.minX, y: a.maxY - 40 - CGFloat(i + 1) * 64, width: 420, height: 54); option(r, "\(Hit.toggle(i))", .toggle(i), Page.settings.color, on: q.1); text(q.0, CGPoint(x: r.minX + 18, y: r.midY - 12), 19, .bold); text(q.1 ? "On" : "Off", CGPoint(x: r.maxX - 18, y: r.midY - 12), 19, .bold, q.1 ? gold : NSColor(white: 1, alpha: 0.6), align: 1) }
         text("Real course maps \u{00A9} OpenStreetMap contributors, ODbL. Heights: Terrain Tiles (Mapzen, USGS, SRTM, EU-DEM). Not connected with any of the courses.", CGPoint(x: a.minX, y: a.minY), 12, .medium, NSColor(white: 1, alpha: 0.65), most: a.width)
     }

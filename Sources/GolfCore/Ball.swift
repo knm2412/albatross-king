@@ -50,6 +50,14 @@ public enum BallState: Int, Codable { case rest, air, roll, holed, water, out
     public var moving: Bool { self == .air || self == .roll } }
 public enum BallEvent: Equatable { case bounce(Surface, Double), leaves, wood, pin, lip, drop(Double), holed, splash }
 
+/// What sloping ground does to a shot. Uphill it flies higher and shorter, downhill lower. With the ball above the feet it bends left, below them right.
+public struct Stance {
+    public var loft = 0.0, curve = 0.0, up = 0.0, side = 0.0      // up: rise along the shot. side: rise to the right, which is where the ball is
+    public init(_ slope: V2 = V2(), _ heading: Double = 0) { let d = way(heading); up = slope.x * d.x + slope.y * d.z; side = -slope.x * d.z + slope.y * d.x; loft = clamp(atan(up) * 0.7, -0.14, 0.14); curve = abs(side) < 0.02 ? 0 : clamp(-side * 2.4, -0.55, 0.55) }
+    /// In a few words, when it is enough to matter.
+    public var name: String { let a = abs(side) > 0.045, b = abs(up) > 0.06; return a && (!b || abs(side) > abs(up)) ? (side > 0 ? "ball above feet, goes left" : "ball below feet, goes right") : b ? (up > 0 ? "uphill, flies high" : "downhill, flies low") : "" }
+}
+
 /// A ball in play. It always moves in steps of the same size, so the same shot always ends in the same place.
 public struct Flight {
     public static let dt = 1.0 / 120, radius = 0.02135, g = 9.81
@@ -60,14 +68,16 @@ public struct Flight {
     public private(set) var inCup = false
     private var low = 0.0, cupTime = 0.0, landed = false
     public var wind = V3()
+    /// Flies as if there were no trees, for planning where a shot is meant to land.
+    public var clear = false
     public init(at p: V3) { self.p = p; from = p; dry = p }
 
     public mutating func hit(_ s: Shot, on lie: Surface, slope: V2 = V2()) {
         let c = Club.bag[s.club], d = way(s.heading); from = p; dry = p; time = 0; landedAt = nil; apex = p.y; lipped = false; still = 0; events = []; inCup = false
         if c.putter { v = d * (2 * Surface.greenDrag * s.range * clamp(s.power, 0, 1)).squareRoot(); state = .roll; back = 0; tilt = 0; return }
-        let speed = Club.speed(s.club, clamp(s.power, 0, 1) * lie.share(c) * s.boost); var loft = c.loft * .pi / 180, spin = c.rpm * lie.spinShare * (0.35 + 0.65 * speed / Club.top[s.club]), k = 1.0
-        let y = s.style.way; spin *= y.spin; loft *= y.loft; k = y.speed
-        back = spin * 2 * .pi / 60; tilt = s.curve * 0.62
+        let speed = Club.speed(s.club, clamp(s.power, 0, 1.08) * lie.share(c) * s.boost); var loft = c.loft * .pi / 180, spin = c.rpm * lie.spinShare * (0.35 + 0.65 * speed / Club.top[s.club]), k = 1.0
+        let y = s.style.way; spin *= y.spin; loft *= y.loft; k = y.speed; let stand = Stance(slope, s.heading); loft = clamp(loft + stand.loft, 0.06, 1.35)
+        back = spin * 2 * .pi / 60; tilt = clamp(s.curve + stand.curve, -1.6, 1.6) * 0.62
         v = (d * cos(loft) + V3(0, sin(loft), 0)) * speed * k; state = .air; p.y += 0.03
     }
     private static let air = 0.5 * 1.2 * 0.001432 / 0.04593
@@ -148,7 +158,7 @@ public struct Flight {
         low = y; p = V3(h.pin.x + o.x, h.pin.y + y, h.pin.z + o.y); v = V3(u.x, w, u.y)
         if landed && (cupTime > 1.2 || cupTime > 0.12 && hypot(u.x, u.y) < 0.05 && abs(w) < 0.1) || cupTime > 6 { p.y = h.pin.y - Hole.cupDeep; v = V3(); state = .holed; events.append(.holed) }
     }
-    private mutating func hitTrees(_ h: Hole, _ was: V3) {
+    private mutating func hitTrees(_ h: Hole, _ was: V3) { if clear { return };
         for i in h.treesNear(p.x, p.z) {
             let t = h.trees[i], dx = p.x - t.x, dz = p.z - t.z, d = hypot(dx, dz), y = p.y - t.y
             let solid = t.stone > 0 ? (y < t.stone * 0.8 ? (t.stone * t.stone - y * y).squareRoot() : 0) : y < t.tall ? t.trunk : 0

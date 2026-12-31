@@ -25,7 +25,12 @@ public struct Shape: Equatable, Sendable {
     static func reach(_ x: Double, _ pull: Double) -> Double { let k = lerp(0.6, 1, clamp(pull, 0, 1)), d = abs(x) / k; return (x < 0 ? -1 : 1) * clamp((d - 2.0) / 9.8, 0, 1) }
     static func dial(_ a: Double) -> Double { let d = abs(a) * 180 / .pi; return (a < 0 ? -1 : 1) * clamp((d - 3.3) / 21.5, 0, 1) }
 }
-public struct Stroke: Equatable { public var power: Double, curve: Double, push: Double, tempo: Double, shape = Shape() }
+public struct Stroke: Equatable { public var power: Double, curve: Double, push: Double, tempo: Double, shape = Shape(), pace = 1.0
+    /// pace: how fast the push was for its length. Under 1 is too slow and loses power, over `fast` is too quick and gets wild.
+    public static let fast = 2.1, wild = 3.1
+    /// How much too fast, from 0 to 1.
+    public static func rush(_ pace: Double) -> Double { clamp((pace - fast) / (wild - fast), 0, 1) }
+}
 
 /// Reads the swing. One finger pulls back, which sets the power, and pushes through where it started, which hits the ball.
 /// Where it pulls to and where it pushes to shape the shot. Two fingers aim (sideways) and change club (up and down).
@@ -100,8 +105,10 @@ public final class SwingTracker {
         let a = angle(p) * 180 / .pi, v = max(speed(now), best), power = clamp(deepest / Self.full, 0.02, 1), need = 138 + 202 * power
         let dead = 2.4, bent = a > 0 ? max(a - dead, 0) : min(a + dead, 0), tempo = putting ? 1 : clamp(v / need, 0.55, 1)
         slow = tempo < 0.9
-        let s = putting ? Shape() : Shape(back: behind, through: across(p)); shape = s
-        stroke = Stroke(power: power * tempo, curve: s.curve, push: putting ? clamp(bent, -30, 30) * .pi / 180 * 0.14 : s.push, tempo: tempo, shape: s)
+        let pace = v / need, rush = putting ? 0 : Stroke.rush(pace); var s = putting ? Shape() : Shape(back: behind, through: across(p)); shape = s
+        // A rushed swing goes a little further, and whatever was crooked about it counts for more.
+        let lean = clamp(a / 14, -1, 1); s.back = clamp(s.back + rush * (s.back * 0.4 - lean * 0.35), -1.4, 1.4); s.through = clamp(s.through + rush * (s.through * 0.4 + lean * 0.35), -1.4, 1.4)
+        stroke = Stroke(power: power * tempo * (1 + 0.08 * rush), curve: s.curve, push: putting ? clamp(bent, -30, 30) * .pi / 180 * 0.14 : s.push, tempo: tempo, shape: shape, pace: pace)
         blocked = true; phase = .ready; id = nil; past = []; crossed = nil; best = 0
     }
 }

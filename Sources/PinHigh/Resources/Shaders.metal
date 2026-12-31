@@ -164,7 +164,7 @@ vertex SV thingShadowV(uint i [[vertex_id]], const device Vert *v [[buffer(0)]],
 static float2 cellUV(float m, float2 uv) { float k = m == 2 ? 0 : m == 3 ? 1 : m == 4 ? 2 : 3; return float2((k + clamp(uv.x, 0.004, 0.996)) / 4, uv.y); }
 fragment void shadowF(SV i [[stage_in]], texture2d<float> leaf [[texture(0)]]) { bool card = (i.m >= 2 && i.m <= 4) || i.m == 12; if (card && leaf.sample(lin, cellUV(i.m, i.uv)).a < 0.45) discard_fragment(); }
 
-fragment float4 thingF(V2F i [[stage_in]], bool front [[front_facing]], constant U &u [[buffer(2)]], texture2d<float> noise [[texture(0)]], texture2d<float> leaf [[texture(1)]], depth2d<float> sA [[texture(3)]], depth2d<float> sB [[texture(4)]]) {
+fragment float4 thingF(V2F i [[stage_in]], bool front [[front_facing]], constant U &u [[buffer(2)]], texture2d<float> noise [[texture(0)]], texture2d<float> leaf [[texture(1)]], depth2d<float> sA [[texture(3)]], depth2d<float> sB [[texture(4)]], texture2d<float> flag [[texture(5)]]) {
     float3 V = u.cam.xyz - i.w; float dist = length(V); V /= dist; float3 n = normalize(i.n), a = pow(i.col.rgb, 2.2), L = u.sun.xyz; int m = int(i.m + 0.5); float rough = 0.8, metal = 0, thru = 0, cover = 1, ao = 1; float2 px = i.clip.xy;
     if (m == 9) return float4(a * 1.6, 1) * i.col.a;      // lines and sparks, already the right colour
     bool card = (m >= 2 && m <= 4) || m == 12;
@@ -189,7 +189,7 @@ fragment float4 thingF(V2F i [[stage_in]], bool front [[front_facing]], constant
         else if (m == 7) {       // dimples: a spiral of small dents
             rough = 0.28; float3 d = normalize(i.l); float N = 330, y = d.y, id = round((1 - y) * 0.5 * N), best = 9; float3 at = d; for (int k = -21; k <= 21; k++) { float j = clamp(id + k, 0.0, N); float yy = 1 - 2 * j / N, rr = sqrt(max(1 - yy * yy, 0.0)), an = j * 2.3999632; float3 q = float3(rr * cos(an), yy, rr * sin(an)); float e = distance(q, d); if (e < best) { best = e; at = q; } }
             float dent = smoothstep(0.098, 0.060, best) * saturate(1.6 - dist / 7); n = normalize(n + normalize(d - at + 1e-5) * smoothstep(0.0, 0.085, best) * -0.42 * dent); a = mix(float3(0.86), a, 0.0) ; ao = 1 - 0.15 * dent; }
-        else if (m == 8) { a = mix(float3(0.80, 0.035, 0.03), float3(0.92, 0.66, 0.08), smoothstep(0.012, 0.0, abs(distance(float2(i.l.x, i.l.y - 1.91), float2(0.30, 0)) - 0.10))); thru = 0.6; }
+        else if (m == 8) { a = flag.sample(lin, float2(clamp(i.uv.x, 0.004, 0.996), clamp(i.uv.y, 0.004, 0.996))).rgb; thru = 0.6; }
         else if (m == 10) { float k = noise.sample(rep, i.w.xz * 0.21 + i.w.y * 0.3).r, b = noise.sample(rep, float2(0.3, i.w.y * 0.5)).r; a *= (0.6 + 0.6 * k) * (0.75 + 0.5 * b); rough = 0.92; ao = saturate(0.55 + i.l.y); }
         else if (m == 11) { a *= 0.75 + 0.4 * noise.sample(rep, float2(i.uv.x * 6, i.l.y * 0.4)).g; rough = 0.7; ao = saturate(0.6 + i.l.y * 0.4); }
         else if (m == 13) {     // the country beyond the course

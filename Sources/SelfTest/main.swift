@@ -10,13 +10,13 @@ func play(_ f: inout Flight, _ s: Shot, _ h: Hole) { f.hit(s, on: h.surface(f.p.
 func round(_ h: Hole, error: Double, wind: V3, _ r: inout RNG) -> (strokes: Int, putts: Int, wet: Int) {
     var f = Flight(at: h.tee), n = 0, putts = 0, wet = 0; f.wind = wind
     while n < 14 {
-        let plan = Caddie.plan(h, from: f.p, tee: n == 0); var s = Shot(club: plan.club, power: plan.power, heading: plan.heading)
+        let plan = Caddie.plan(h, from: f.p, tee: n == 0); var s = Shot(club: plan.club, power: plan.power, heading: plan.heading + plan.shape.push, curve: plan.shape.curve)
         if Club.bag[plan.club].putter {
             putts += 1; s.range = Caddie.range(flat(f.p, h.pin)); s.power = Caddie.putt(h, from: f.p, range: s.range)
             // Reads the break by trying a few lines, as a player does by eye.
             var best = (99.0, s.heading); for k in -14...14 { var q = s, g = f; q.heading += Double(k) * 0.012; play(&g, q, h); let l = g.state == .holed ? 0 : flat(g.p, h.pin); if l < best.0 || (l == best.0 && abs(k) < 3) { best = (l, q.heading) } }; s.heading = best.1
             s.power *= 1 + r.next(-1, 1) * error; s.heading += r.next(-1, 1) * error * 0.25
-        } else { s.power = clamp(s.power * (1 + r.next(-1, 1) * error), 0.02, 1); s.heading += r.next(-1, 1) * error * 0.4; s.curve = r.next(-1, 1) * error * 3 }
+        } else { s.power = clamp(s.power * (1 + r.next(-1, 1) * error), 0.02, 1); s.heading += r.next(-1, 1) * error * 0.4; s.curve += r.next(-1, 1) * error * 3 }
         play(&f, s, h); n += 1
         if f.state == .holed { return (n, putts, wet) }
         if f.state == .water || f.state == .out { n += 1; wet += 1; let d = f.drop(h); let w = f.wind; f = Flight(at: d); f.wind = w }
@@ -41,19 +41,23 @@ if only == nil || only == "holes" {
     let part = CommandLine.arguments.dropFirst(2).first.map { $0.split(separator: "/").map { Int($0)! } } ?? [0, 1], jobs = Course.all.indices.flatMap { c in Course.all[c].holes.indices.map { (c, $0) } }.enumerated().filter { $0.offset % part[1] == part[0] }.map(\.element)
     for c in Course.all { check(Course.scores[c.name] != nil, "\(c.name) has a difficulty") }; check(Set(Course.all.map(\.name)).count == Course.all.count, "no two courses share a name")
     check(Course.all.count >= 57, "all the courses are there: \(Course.all.count)")
-    let t0 = Date(), total = jobs.count; var lines = [String](repeating: "", count: total), bad = [[String]](repeating: [], count: total); let lock = NSLock()
+    let t0 = Date(), total = jobs.count; var lines = [String](repeating: "", count: total), bad = [[String]](repeating: [], count: total); let lock = NSLock(); nonisolated(unsafe) var wanted = 0, slices = 0, hooks = 0
     DispatchQueue.concurrentPerform(iterations: total) { k in
         let (cn, hn) = jobs[k], c = Course.all[cn], spec = c.holes[hn], real = true, h = Hole(spec, c.theme, seed: 3); var b: [String] = []; func want(_ ok: Bool, _ s: String) { if !ok { b.append("\(spec.name): \(s)") } }
         want(h.surface(0, 0) == .tee, "tee is \(h.surface(0, 0))"); want(h.surface(h.pin.x, h.pin.z) == .green, "pin on \(h.surface(h.pin.x, h.pin.z))"); let s = h.slope(h.pin.x, h.pin.z); want(hypot(s.x, s.y) < 0.04, "pin on a slope of \(hypot(s.x, s.y))")
         let y = h.yards; want(real ? (80...690).contains(y) : spec.par == 3 ? (110...215).contains(y) : spec.par == 4 ? (270...460).contains(y) : (460...600).contains(y), "\(y) yards for a par \(spec.par)")
         for q in spec.bunkers { want(h.surface(q.x, -q.y) == .sand, "bunker at \(q.x), \(q.y) is \(h.surface(q.x, -q.y))"); want(h.edges(q.x, -q.y).green > q.z * 0.6, "bunker at \(q.x), \(q.y) cuts into the green") }
         for q in spec.ponds { want(h.surface(q.x, -q.f) == .water, "pond at \(q.x), \(q.f) is dry") }
+        if spec.gate != 0 { lock.lock(); wanted += 1; if let g = h.gate { if g.shape.curve > 0 { slices += 1 } else { hooks += 1 } }; lock.unlock() }
         var r = RNG(k + 1), good = 0, fair = 0, wet = 0, putts = 0; let n = Int(ProcessInfo.processInfo.environment["ROUNDS"] ?? "") ?? 6
-        for i in 0..<n { let w = Setup(course: cn, count: 18, seed: i + 1).wind(hn); let a = round(h, error: 0.01, wind: V3(), &r), e = round(h, error: 0.08, wind: w, &r); good += a.strokes; fair += e.strokes; wet += e.wet; putts += e.putts }
-        let g = Double(good) / Double(n) - Double(spec.par), f = Double(fair) / Double(n) - Double(spec.par)
+        var played = 0; func go(_ to: Int) { while played < to { let i = played; let w = Setup(course: cn, count: 18, seed: i + 1).wind(hn); let a = round(h, error: 0.01, wind: V3(), &r), e = round(h, error: 0.08, wind: w, &r); good += a.strokes; fair += e.strokes; wet += e.wet; putts += e.putts; played += 1 } }
+        // A few rounds can be unlucky, so a hole that looks too hard is judged on many more.
+        let most = 1.3 + max(Double(y) - 500, 0) / 80 * (spec.par == 4 ? 1 : 0); go(n); if Double(good) / Double(n) - Double(spec.par) >= most || Double(fair) / Double(n) - Double(spec.par) >= 4 { go(60) }
+        let g = Double(good) / Double(played) - Double(spec.par), f = Double(fair) / Double(played) - Double(spec.par)
         want(g < (real ? 1.3 + max(Double(y) - 500, 0) / 80 * (spec.par == 4 ? 1 : 0) : 0.8), "even a steady hand averages \(g) over par"); want(f < (real ? 4 : 3), "a shaky hand averages \(f) over par")
-        lock.lock(); bad[k] = b; lines[k] = String(format: "%@ %d %@ par %d %3d yd  steady %+.1f  shaky %+.1f  putts %.1f  wet %.2f  trees %d", c.name, hn + 1, spec.name as NSString, spec.par, h.yards, g, f, Double(putts) / Double(n), Double(wet) / Double(n), h.trees.count); lock.unlock()
+        lock.lock(); bad[k] = b; lines[k] = String(format: "%@ %d %@ par %d %3d yd  steady %+.1f  shaky %+.1f  putts %.1f  wet %.2f  trees %d", c.name, hn + 1, spec.name as NSString, spec.par, h.yards, g, f, Double(putts) / Double(played), Double(wet) / Double(played), h.trees.count); lock.unlock()
     }
+    print("drives round trees: \(slices) slices and \(hooks) hooks of \(wanted) wanted"); check(slices > wanted / 5 && hooks > wanted / 5, "too few drives need a curve")
     lines.forEach { print($0) }; for b in bad.flatMap({ $0 }) { check(false, b) }; passed += total; print(String(format: "holes took %.1f s", Date().timeIntervalSince(t0)))
 }
 if only == nil || only == "rules" {
@@ -62,6 +66,9 @@ if only == nil || only == "rules" {
     do { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "America/New_York")!; func at(_ m: Int, _ d: Int, _ h: Int, _ n: Int) -> Date { c.date(from: DateComponents(year: 2026, month: m, day: d, hour: h, minute: n))! }
         check(Shop.day(at(12, 29, 0, 0), c) == Shop.day(at(12, 29, 23, 59), c) && Shop.day(at(12, 30, 0, 0), c) == Shop.day(at(12, 29, 23, 59), c) + 1, "the shop changes at midnight"); check(Shop.wait(at(12, 29, 23, 30), c) == 30 && Shop.wait(at(3, 8, 0, 0), c) == 23 * 60, "minutes to midnight"); check(Shop.day(at(3, 9, 0, 0), c) == Shop.day(at(3, 8, 0, 0), c) + 1, "one day over the clock change") }
     check(Shop.coins(strokes: 1, par: 3) == 250 && Shop.coins(strokes: 2, par: 5) == 200 && Shop.coins(strokes: 3, par: 4) == 2 * Shop.coins(strokes: 4, par: 4) && Shop.coins(strokes: 9, par: 4) == 5, "what holes pay")
+    // Sloping ground bends a shot and lifts it, and flat ground leaves it alone.
+    do { let h = Hole(Course.practice.holes[0], .park); func end(_ s: V2) -> (V3, Double) { var f = Flight(at: h.tee); f.hit(Shot(club: 6), on: .fairway, slope: s); while f.state == .air && f.landedAt == nil { f.step(h) }; return (f.landedAt ?? f.p, f.apex) }
+        let flat = end(V2()), above = end(V2(0.12, 0)), below = end(V2(-0.12, 0)), up = end(V2(0, -0.12)), down = end(V2(0, 0.12)); check(above.0.x < flat.0.x - 3 && below.0.x > flat.0.x + 3, "a ball above the feet goes left: \(above.0.x), \(flat.0.x), \(below.0.x)"); check(up.1 > flat.1 + 1 && down.1 < flat.1 - 1, "uphill flies higher: \(up.1), \(flat.1), \(down.1)"); check(Stance(V2(0.12, 0)).name.contains("above") && Stance(V2(0, -0.12)).name.contains("uphill") && Stance().name == "", "what the stance is called") }
     // The same shot always ends in the same place.
     let h = Hole(Course.practice.holes[1], .park); var a = Flight(at: h.tee), b = Flight(at: h.tee); play(&a, Shot(club: 6, power: 0.9, curve: 0.3), h); play(&b, Shot(club: 6, power: 0.9, curve: 0.3), h); check(a.p == b.p, "a shot repeats exactly")
     // Every shot type does what it says, for every club that has it.
@@ -114,6 +121,10 @@ if only == nil || only == "swing" {
     let flat9 = Hole(Course.practice.holes[0], .park); func ends(_ n: String, _ c: Int = 0) -> (first: Double, last: Double) { let s = Shape.all.first { $0.name == n }!; var f = Flight(at: flat9.tee); f.hit(Shot(club: c, heading: s.push, curve: s.curve), on: .tee); var first = 0.0; while f.state == .air && f.landedAt == nil { f.step(flat9); if first == 0 && f.p.z < -60 { first = f.p.x } }; return (first, f.p.x) }
     print(Shape.all.map { s in let e = ends(s.name), i = ends(s.name, 6); return String(format: "%@ %@: %+.0f then %+.0f m, 7 iron %+.0f", s.name, s.about, e.first, e.last, i.last) }.joined(separator: "\n"))
     check(ends("A3").last > 25 && ends("C1").last < -25 && abs(ends("B2").last) < 2, "A3 goes right, C1 goes left, B2 is straight"); check(ends("B1").first < -5 && abs(ends("B1").last) < 25, "B1 starts left and comes back"); check(ends("A1").first < -5 && ends("A1").last > 15, "A1 starts left and slices right"); check(ends("C3").first > 5 && ends("C3").last < -15, "C3 starts right and hooks left"); check(ends("A2").last > 20 && ends("C2").last < -20, "A2 fades, C2 draws")
+    // Speed: a slow push falls short, a good one is left alone, and a rushed one goes further and makes more of what was crooked.
+    do { func push(_ sec: Double, _ x: Double) -> Stroke { t.stroke = nil; swing(t, [(60, 55, 0), (60, 55, 0.1), (60, 15, 0.45), (60 + x, 70, sec)]); return t.stroke! }
+        let slow = push(0.24, 0), good = push(0.10, 0), fast = push(0.042, 0), bent = push(0.10, 8), wild = push(0.042, 8)
+        check(slow.power < 0.9 && slow.pace < 0.9, "a slow swing falls short: \(slow)"); check(abs(good.power - 1) < 0.02 && Stroke.rush(good.pace) == 0 && good.pace > 0.95, "a good swing keeps its power: \(good)"); check(fast.power > 1.03 && Stroke.rush(fast.pace) > 0.5 && abs(fast.push) < 0.02, "a fast straight swing goes further: \(fast)"); check(abs(wild.push) > abs(bent.push) * 1.3 && abs(wild.push) > 0.03, "a fast crooked swing goes wild: \(wild) against \(bent)") }
     t.stroke = nil; swing(t, [(50, 55, 0), (50, 55, 0.1), (50, 15, 0.4), (50, 15, 0.3)]); check(t.stroke == nil, "lifting off after the pull does not hit")
     t.stroke = nil; swing(t, [(50, 55, 0), (50, 15, 0.4), (50, 54, 3)]); check(t.stroke == nil, "creeping back forward does not hit")
     t.stroke = nil; swing(t, [(50, 55, 0), (50, 15, 0.4), (50, 60, 0.42)]); check(t.stroke != nil && t.stroke!.tempo < 0.9, "a lazy push loses power: \(String(describing: t.stroke))")

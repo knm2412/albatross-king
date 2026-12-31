@@ -227,7 +227,39 @@ public final class Hole {
             }
             if kind >= 0 { trees.append(Tree(x: px, y: h, z: pz, size: size, kind: kind, turn: turn, tint: tint)) }
         } }
+        sort(); if spec.gate != 0 { guardTrees() }
+    }
+    private func sort() { buckets = [:]
         for (i, t) in trees.enumerated() { let c = Int((t.x - x0) / 8), d = Int((t.z - z0) / 8); for q in -1...1 { for w in -1...1 { buckets[(d + q) * 1000 + c + w, default: []].append(i) } } }
+    }
+    /// A drive that only gets there with a big slice or hook.
+    public struct Gate { public let shape: Shape, club: Int, heading: Double, target: V3 }
+    public private(set) var gate: Gate?
+    /// A stand of tall trees across the straight way to the fairway, open on one side only. It is kept if the curve gets round it and nothing straight does.
+    private func guardTrees() {
+        let before = trees, want = spec.gate > 0 ? Shape(back: -1, through: -1) : Shape(back: 1, through: 1)
+        func fly(_ c: Int, _ a: Double, _ s: Shape) -> (path: [V3], end: V3, hits: Bool, ok: Bool) {
+            var f = Flight(at: tee), P: [V3] = [], n = 0, hits = false; f.hit(Shot(club: c, heading: a + s.push, curve: s.curve), on: .tee)
+            while f.state.moving && n < 4000 { f.step(self); n += 1; if n % 6 == 0 { P.append(f.p) }; for e in f.events where e == .leaves || e == .wood { hits = true } }; return (P, f.p, hits, f.state != .water && f.state != .out) }
+        for other in [want, Shape(back: -want.back, through: -want.through)] { for c in 0..<3 {
+            trees = []; sort(); var a = 0.0, t = V3(); let first = fly(c, 0, other), d = flat(tee, first.end); guard first.path.count > 20, d < length - 32 else { continue }
+            t = point(at: d); a = heading(from: tee, to: t); for _ in 0..<2 { let e = fly(c, a, other).end; a += heading(from: tee, to: t) - heading(from: tee, to: e) }
+            let curve = fly(c, a, other), e = curve.end, far = flat(tee, e); guard curve.ok, edges(e.x, e.z).fair < 3, surface(e.x, e.z) != .sand, far > 90 else { continue }
+            let u = V2(e.x - tee.x, e.z - tee.z) / far, r = V2(-u.y, u.x); func spot(_ p: V3) -> (along: Double, side: Double) { let q = V2(p.x - tee.x, p.z - tee.z); return (q.x * u.x + q.y * u.y, q.x * r.x + q.y * r.y) }
+            let S = curve.path.map(spot), top = S.max { abs($0.side) < abs($1.side) }!, open = top.side < 0 ? -1.0 : 1, wide = abs(top.side), straight = fly(c, heading(from: tee, to: e), Shape()).path
+            func ground(_ along: Double, _ side: Double) -> V3 { let q = V2(tee.x, tee.z) + u * along + r * side; return on(q.x, q.y) }
+            let over = (straight.min { abs(spot($0).along - top.along) < abs(spot($1).along - top.along) }?.y ?? 20) - ground(top.along, 0).y, size = clamp((over + 4) / 13.4, 1.6, 3.0), inner = wide - 9.5 - 2.3 * size; guard inner > 3 else { continue }
+            var r0 = RNG(salt &+ 501), new: [Tree] = []; func grow(_ along: Double, _ side: Double, _ k: Double) { let p = ground(along, side), g = edges(p.x, p.z); guard inside(p.x, p.z), p.y > water + 0.4, g.green > 8, g.bunker > 1.5, g.tee > 8 else { return }; new.append(Tree(x: p.x, y: p.y - 0.1, z: p.z, size: k, kind: 0, turn: r0.next(0, 2 * .pi), tint: r0.next())) }
+            for row in 0..<3 { for side in stride(from: inner - Double(row % 2) * 2.5, through: -30, by: -size * 2.9) { grow(top.along - 6 + Double(row) * 6 + r0.next(-1, 1), side * open, size * r0.next(0.94, 1.08)) } }
+            // Whoever goes straight past the open side ends up in here.
+            for along in stride(from: far * 0.84, through: far * 1.10, by: 7) { for side in stride(from: 25.0, through: 50, by: 7) { grow(along + r0.next(-2, 2), (side + r0.next(-2, 2)) * open, r0.next(1.0, 1.4)) } }
+            let whole = curve.path; func clear(_ t: Tree, _ room: Double) -> Bool { !whole.contains { p in p.y - t.y < t.tall + 2 && hypot(p.x - t.x, p.z - t.z) < 2.6 * t.size + room } }
+            trees = before.filter { $0.kind > 3 || clear($0, 4) } + new.filter { clear($0, 1.5) }; sort()
+            let safe = [-0.045, -0.02, 0, 0.02, 0.045].allSatisfy { let f = fly(c, a + $0, other); return !f.hits && f.ok }, aim = heading(from: tee, to: e)
+            let easy = (-18...18).contains { k in let f = fly(c, aim + Double(k) * 0.011, Shape()); return !f.hits && f.ok && edges(f.end.x, f.end.z).fair < 1 && flat(tee, f.end) > far * 0.8 }
+            if safe && !easy { gate = Gate(shape: other, club: c, heading: a, target: e); return }
+        } }
+        trees = before; sort()
     }
     func treesNear(_ x: Double, _ z: Double) -> [Int] { buckets[Int((z - z0) / 8) * 1000 + Int((x - x0) / 8)] ?? [] }
 }

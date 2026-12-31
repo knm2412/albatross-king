@@ -15,7 +15,7 @@ public enum Message: Codable {
     case say(id: Int, what: Int)
     case left(id: Int)
 }
-public let linkVersion = 3, linkMost = 6
+public let linkVersion = 4, linkMost = 6
 
 /// One connection to another Mac.
 public class Wire {

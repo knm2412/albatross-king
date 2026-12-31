@@ -84,7 +84,9 @@ extension Course {
         var got = [Course?](repeating: nil, count: files.count); let lock = NSLock()
         DispatchQueue.concurrentPerform(iterations: files.count) { i in
             do { let c = try JSONDecoder().decode(RealCourse.self, from: Data(contentsOf: files[i]))
-                let holes = c.holes.map { h -> HoleSpec in HoleSpec(name: h.name, par: h.par, path: Site.path(h), half: 15, green: (14, 12, 0), bunkers: [], ponds: [], gaps: [], trees: c.trees, site: Site(hole: h, land: c.land, sea: c.sea, trees: c.trees, bend: Bend(h))) }
+                var long = 0; let holes = c.holes.map { h -> HoleSpec in var s = HoleSpec(name: h.name, par: h.par, path: Site.path(h), half: 15, green: (14, 12, 0), bunkers: [], ponds: [], gaps: [], trees: c.trees, site: Site(hole: h, land: c.land, sea: c.sea, trees: c.trees, bend: Bend(h)))
+                    // Every other long hole wants a curve off the tee: the way the hole turns, or left and right by turns.
+                    if h.par > 3 { long += 1; if long % 2 == 1 { let e = s.path.last!; s.gate = abs(e.x) > e.y * 0.07 ? (e.x > 0 ? 1 : -1) : long % 4 == 1 ? 1 : -1 } }; return s }
                 let made = Course(name: c.name, about: c.about, theme: c.theme, star: min(max(c.star - 1, 0), c.holes.count - 1), holes: holes, place: c.place); lock.lock(); got[i] = made; lock.unlock()
             } catch { print("Skipped \(files[i].lastPathComponent): \(error)") }
         }

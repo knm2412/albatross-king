@@ -146,8 +146,9 @@ public func signed(_ n: Int) -> String { n == 0 ? "E" : n > 0 ? "+\(n)" : "\u{22
 /// Suggests a club and a line, like a caddie. Also plays whole rounds for the tests.
 public struct Caddie {
     /// Aims at the pin when it can be reached, and down the middle when it cannot.
-    public static func plan(_ h: Hole, from p: V3, tee: Bool, bag: [Int] = Array(Club.bag.indices), boost: (Int) -> Double = { _ in 1 }) -> (club: Int, heading: Double, target: V3, power: Double) {
-        let lie = h.surface(p.x, p.z), left = flat(p, h.pin); if lie == .green || (lie == .fringe && left < 14) { return (Club.putterIndex, heading(from: p, to: h.pin), h.pin, 0) }
+    public static func plan(_ h: Hole, from p: V3, tee: Bool, bag: [Int] = Array(Club.bag.indices), boost: (Int) -> Double = { _ in 1 }) -> (club: Int, heading: Double, target: V3, power: Double, shape: Shape) {
+        if tee, let g = h.gate, flat(p, h.tee) < 1, bag.contains(g.club) { return (g.club, g.heading, g.target, min(1 / boost(g.club), 1), g.shape) }
+        let lie = h.surface(p.x, p.z), left = flat(p, h.pin); if lie == .green || (lie == .fringe && left < 14) { return (Club.putterIndex, heading(from: p, to: h.pin), h.pin, 0, Shape()) }
         let least = tee ? 0 : lie == .fairway || lie == .tee ? 1 : lie == .rough ? 2 : 3, clubs = bag.filter { $0 < Club.putterIndex }, first = clubs.first { $0 >= least } ?? clubs.last ?? 0
         func far(_ c: Int) -> Double { Club.bag[c].carry * lie.share(Club.bag[c]) * boost(c) }
         // Uphill plays longer and downhill plays shorter.
@@ -158,7 +159,7 @@ public struct Caddie {
             var s = s0 + far(first) + 12; while s > s0 + 60 { let q = h.point(at: min(s, h.length)); let k = h.surface(q.x, q.z), ahead = h.point(at: min(s + 9, h.length)), a = h.surface(ahead.x, ahead.z); if (k == .fairway || k == .rough || k == .green) && a != .water && a != .sand { target = q; break }; s -= 6 } }
         let want = plays(target) * (target == h.pin ? 0.975 : 0.96); var club = first
         for c in clubs where c >= first && far(c) >= want { club = c }
-        let plain = (club, heading(from: p, to: target), target, clamp(want / far(club), 0.05, 1))
+        let plain = (club, heading(from: p, to: target), target, clamp(want / far(club), 0.05, 1), Shape())
         // Hits it in the head first. If a tree or water is in the way, it looks for the best way round the corner.
         func cost(_ c: Int, _ way: Double, _ power: Double) -> (Double, Bool) {
             var f = Flight(at: p); f.hit(Shot(club: c, power: power, heading: way), on: lie); var hits = 0.0; while f.state.moving { f.step(h); for e in f.events { if e == .leaves || e == .wood { hits += 1 } } }
@@ -167,7 +168,7 @@ public struct Caddie {
             return (rest + bad + min(hits, 3) * 18 + (wet ? 190 : 0) + (blind ? 25 : 0), !wet && hits == 0)
         }
         let (c0, clean) = cost(plain.0, plain.1, plain.3); if clean { return plain }; var best = plain, low = c0 - 6
-        func attempt(_ t: V3) { let want = max(plays(t) * 0.96, 8); var c = first; for k in clubs where k >= first && far(k) >= want { c = k }; let w = clamp(want / far(c), 0.05, 1), a = heading(from: p, to: t), v = cost(c, a, w).0; if v < low { low = v; best = (c, a, t, w) } }
+        func attempt(_ t: V3) { let want = max(plays(t) * 0.96, 8); var c = first; for k in clubs where k >= first && far(k) >= want { c = k }; let w = clamp(want / far(c), 0.05, 1), a = heading(from: p, to: t), v = cost(c, a, w).0; if v < low { low = v; best = (c, a, t, w, Shape()) } }
         for d in stride(from: 40.0, through: far(first) + 12, by: 14) { let s = s0 + d; if s < h.length + 5 { let q = h.point(at: min(s, h.length)), n = h.point(at: min(s + 5, h.length)), m = h.point(at: max(min(s + 5, h.length) - 10, 0)), l = max(flat(n, m), 0.1); for o in [0.0, -9, 9] { attempt(h.on(q.x - (n.z - m.z) / l * o, q.z + (n.x - m.x) / l * o)) } } }
         return best
     }
