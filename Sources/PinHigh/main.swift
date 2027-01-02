@@ -13,6 +13,7 @@ func looks(_ folder: String) throws {
         var f = Frame(); f.time = 3; f.wind = F3(2, 0, -1); let tee = F3(hole.tee); f.focus = tee; f.balls = [(tee, F3(1, 1, 1))]; f.club = (hole.spec.par == 3 ? 2 : 0, opt("--look-of").flatMap(Int.init) ?? 0, move(tee)); f.camera = Camera(eye: tee + F3(0.25, 1.5, 3.1), look: tee + F3(0, 0.1, -9), fov: 50); save(r.picture(f, 1280, 832), "\(folder)/\(c)\(h)-tee.jpg")
         let p = F3(hole.pin); f.club = nil; f.grid = 1; f.focus = p + F3(0, 0, 5); f.balls = [(F3(hole.on(hole.pin.x, hole.pin.z + 5)), F3(1, 1, 1))]; f.camera = Camera(eye: p + F3(0.8, 1.9, 8.2), look: p + F3(0, 0.2, 0), fov: 48); save(r.picture(f, 1280, 832), "\(folder)/\(c)\(h)-green.jpg")
         f.grid = 0; f.blades = false; let m = F3(hole.point(at: hole.length * 0.5)); f.camera = Camera(eye: m + F3(20, Float(hole.length) * 0.42, Float(hole.length) * 0.50), look: m + F3(0, 0, -10), fov: 50); save(r.picture(f, 1280, 832), "\(folder)/\(c)\(h)-air.jpg")
+        save(r.picture(postcard(hole), 1280, 832), "\(folder)/\(c)\(h)-card.jpg"); let w = F3(hole.point(at: hole.length * 0.35)); f.camera = Camera(eye: w + F3(3, 7, 9), look: w + F3(0, 2, -30), fov: 55); save(r.picture(f, 1280, 832), "\(folder)/\(c)\(h)-walk.jpg")
         print(hole.spec.name, String(format: "hole %.2f s, stage %.2f s, gpu %.1f ms", t1.timeIntervalSince(t0), t2.timeIntervalSince(t1), r.gpuMS)) }
 }
 if let f = opt("--look") { do { try looks(f) } catch { print(error); exit(1) }; exit(0) }

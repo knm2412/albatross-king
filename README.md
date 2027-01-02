@@ -16,8 +16,6 @@ This is an early version.
 
 ## Play
 
-**In a browser, nothing to install:** https://knm2412.github.io/albatross-king/ has two of the games and ten of the courses, alone or with friends by join code. `web/build.sh` makes it from the same Swift code as the Mac app.
-
 You need an Apple silicon Mac (M1 or newer) with a trackpad and macOS 14 or later.
 
 **Ready to play:** download `Albatross King.zip` from [Releases](https://github.com/knm2412/albatross-king/releases), unzip it and open the app. It is not signed with an Apple developer account, so macOS stops it the first time: go to System Settings, Privacy & Security, scroll down and press Open Anyway.
